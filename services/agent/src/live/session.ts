@@ -267,6 +267,7 @@ export class LiveSession {
         cast: () => characterCards().filter((c) => isInviteableCard(c) && c.id !== this.boundId).map((c) => ({ id: c.id, name: c.name, desk: c.desk, description: c.description })),
         hostId: () => this.runner.host(),
         participants: () => this.runner.participantIds(),
+        lineName: () => this.runner.lineName(),
         set: (ids) => {
           const before = new Set(this.runner.participantIds());
           this.runner.setParticipants(ids);

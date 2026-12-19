@@ -65,7 +65,10 @@ Radius's pack is built the same way from `ai faces/4 Radius/Radius --2.png`
 (closed mouth, frame 1) and `Radius --3.png` (open smile, frame 2), with no
 track: his mouth follows the live voice level and mood. Jeff's Inception
 (`provider-inception` in `OpenLiveOrb.tsx`, slug `inception`) likewise from
-`inception-1.png` and `inception-2.png`.
+`inception-1.png` and `inception-2.png`. Codex Altman Free (`codex`, slug
+`codex`) from `codex-1.jpeg` (closed) and `codex-3.jpeg` (open smile). The
+Octocat (`copilot`, slug `octocat`) from `octocat-2.png` and `octocat-3.png`;
+SpaceX Free (`cursor`, slug `spacex`) from `elon-1.png` and `elon-3.png`.
 
 The `*-fit.npz` files and `alice-head-fit-raw.npz` are the raw fits: tweaks to
 the morphs, UVs or track can be recomputed from them without re-running the

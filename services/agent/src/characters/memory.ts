@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bundledCharactersDir, userCharactersDir } from "./catalog.js";
+import { bundledCharactersDir, characterById, userCharactersDir } from "./catalog.js";
 
 // A character's own memory: the calls they have already had, kept in a plain
 // Markdown file beside their card. That is what makes them continuous rather
@@ -46,8 +46,13 @@ export function readCharacterMemory(id: string): string {
 export function appendCharacterMemory(id: string, text: string): boolean {
   const line = "- " + text.replace(/\s+/g, " ").trim().slice(0, 240);
   if (line.length <= 3) return false;
+  // Card ids are folder names; refuse anything that could walk out of the cards dir.
+  if (!/^[a-z0-9][a-z0-9-]*$/i.test(id)) return false;
   const dir = dirOf(id);
-  if (!existsSync(dir)) return false;
+  // A known card without a folder of its own (a derived provider line like
+  // Jeff's Inception) keeps memory under the user's characters dir; an id
+  // nobody has a card for still writes nothing.
+  if (!existsSync(dir) && !characterById(id)) return false;
   const existing = existsSync(fileOf(id)) ? readFileSync(fileOf(id), "utf8") : "";
   const lines = existing.split("\n").filter((l) => l.trim());
   if (lines[lines.length - 1] === line) return false; // said twice in a row

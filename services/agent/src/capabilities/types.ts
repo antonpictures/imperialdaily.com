@@ -94,6 +94,8 @@ export interface CallRoster {
   cast(): { id: string; name: string; desk: string; description: string }[];
   /** Who is on the call right now, host first. */
   participants(): string[];
+  /** The active line's display name ("Jeff's Inception Free"), absent off calls. */
+  lineName?: () => string;
   /** Replace the roster (unknown ids dropped, host always leads) and push it
    *  to the app, so the chips update without a reload. */
   set(ids: string[]): void;

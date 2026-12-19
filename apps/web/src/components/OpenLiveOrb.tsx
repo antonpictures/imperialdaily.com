@@ -10,8 +10,10 @@ import type { MouthSpan } from "@companion/shared/speech/mouth";
 // Characters with a fitted 3D head pack under public/<slug>-head/: the mesh
 // mouths their words and wears the call's state. Anyone not listed keeps the
 // drawn face and the portrait ladder. Jeff's Inception line id is
-// "provider-inception"; his pack is public/inception-head/.
-const HEAD_3D: Readonly<Record<string, string>> = { alice: "alice", radius: "radius", "provider-inception": "inception" };
+// "provider-inception"; his pack is public/inception-head/. Codex Altman Free
+// is card id "codex"; his pack is public/codex-head/. The Octocat ("copilot")
+// is public/octocat-head/ and SpaceX Free ("cursor") is public/spacex-head/.
+const HEAD_3D: Readonly<Record<string, string>> = { alice: "alice", radius: "radius", "provider-inception": "inception", codex: "codex", copilot: "octocat", cursor: "spacex" };
 
 /** How opaque a thinking GIF is over the glass: fully, so the face reads as the
  *  character and nothing of the orb shows through it. */

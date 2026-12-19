@@ -21,6 +21,7 @@ import { castNote, HOST_ID, personaLayer, pickSpeaker, servedCard } from "../cha
 import { isHostedProfile } from "../capabilities/groups.js";
 import { lineById } from "@companion/shared";
 import { readCharacterMemory } from "../characters/memory.js";
+import { workLogBlock } from "../memory/worklog.js";
 import { rememberedName, ownerNameFrom, rememberOwnerName } from "../memory/notes.js";
 import { directScreenPersonQuestion, isFaceRemember, isRecallQuestion, latestStatedPersonFromDisk, memoryHeader, personRememberTarget, recallBlock, NO_RECALL, REASONING_OPEN } from "../memory/recall.js";
 import { bumpAdmiration, readPeopleIndex, recordSighting, rememberOwnerFace, rememberPerson, setSetting, upsertPerson, LOCAL_OWNER } from "@companion/db";
@@ -369,6 +370,8 @@ export class LiveTurnRunner {
   host(): string { return this.hostId; }
   /** The host's public name (line name for a lead, owner's rename for Alice). */
   hostDisplayName(): string { return this.hostName(); }
+  /** The active line's display name ("Jeff's Inception Free"). */
+  lineName(): string { return lineById(callLines(), this.lineId ?? defaultLineId()).name; }
   /** The host's display name: Alice's is the owner's rename; a line lead is
    *  named by the line the owner picked ("Solar SIFTA Free"), not their card. */
   private hostName(): string {
@@ -1238,13 +1241,24 @@ export class LiveTurnRunner {
       const cards = turnCards;
       const speaker = turnSpeakerId;
       speakerNameForGuard = speaker === this.hostId ? this.hostName() : characterById(speaker)?.name;
-      this.system.text += personaLayer(speaker, cards, this.hostName(), readCharacterMemory(speaker), this.hostId);
-      if (speaker === this.hostId) this.system.text += this.hostPersonaLayer();
+      const own = readCharacterMemory(speaker);
+      this.system.text += personaLayer(speaker, cards, this.hostName(), own, this.hostId);
+      if (speaker === this.hostId) {
+        // A host's own memory rides here: personaLayer keeps solo calls empty
+        // and gives guests their memory only, so the host would otherwise load
+        // it and drop it — Jeff on his own line remembering his own jobs.
+        if (own) this.system.text += `\n\n---\nWhat you remember from earlier calls, in your own words — use it naturally, never recite it:\n${own}`;
+        this.system.text += this.hostPersonaLayer();
+      }
       // Who else exists, on a solo call too: the cast she may invite by name.
       // Without this a solo call knows "Carlton" only as a note from memory,
       // not as someone she can bring on — and she answers "I'm just a
       // computer" instead of calling the tool the prompt just listed.
       this.system.text += castNote(!!this.session.callRoster, cards, this.boundAgentId ?? undefined, this.hostId);
+      // Work done lately on any line, attributed to whoever did it: the PDF
+      // Jeff made on Cleopatra's line is something Jeff (and everyone) knows
+      // on their own line too. Empty when nothing has been made yet.
+      this.system.text += workLogBlock(this.owner);
     }
     // Skill activation hint (opt-in, typed chat only): top matches for this
     // request, names and one-line descriptions only — the playbook body

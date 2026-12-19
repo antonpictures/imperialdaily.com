@@ -5,14 +5,33 @@ import { z } from "zod";
 import { filesDirFor, LOCAL_OWNER, registerFile } from "@companion/db";
 import { addNote, deleteNote, readNotes } from "../memory/notes.js";
 import { runWorker } from "../live/worker.js";
-import { charactersEnabled } from "../characters/catalog.js";
-import { findCharacter, HOST_ID } from "../characters/participants.js";
-import { isAgentCard } from "../characters/catalog.js";
 import { appendCharacterMemory } from "../characters/memory.js";
+import { appendWork } from "../memory/worklog.js";
+import { characterById, charactersEnabled, isAgentCard } from "../characters/catalog.js";
+import { findCharacter, HOST_ID, servedName } from "../characters/participants.js";
 import { params } from "./web.js";
 import { buildHtml, buildPdf } from "./pdf.js";
 import { noParams } from "./text.js";
-import type { Tool, ToolResult } from "./types.js";
+import type { Tool, ToolCtx, ToolResult } from "./types.js";
+
+/** Attribute a completed piece of work in the shared, per-owner journal, so
+ *  the same character remembers it on any line and colleagues know who made
+ *  it. Never fails the tool itself. */
+function recordWork(ctx: Partial<ToolCtx> | undefined, title: string, kind: string): void {
+  try {
+    const whoId = ctx?.speakerId ?? ctx?.callRoster?.hostId?.() ?? HOST_ID;
+    const card = characterById(whoId);
+    const who = card ? servedName(card) : whoId;
+    const line = ctx?.callRoster?.lineName?.();
+    appendWork({ whoId, who, title, kind, ...(line ? { line } : {}) }, ctx?.owner ?? LOCAL_OWNER);
+  } catch { /* best-effort */ }
+}
+
+/** A short artifact label from a file name: "report.pdf" → "PDF", "brief" → "FILE". */
+function workKind(name: string): string {
+  const ext = extname(name).replace(/^\./, "").trim().toUpperCase();
+  return ext ? ext.slice(0, 8) : "FILE";
+}
 
 // What Imperial Daily itself does for the user, whatever the mode: research through a
 // helper, a checklist, a memory every brain shares, and a look at what a call is
@@ -177,6 +196,7 @@ const publishFileTool: Tool<{ path: string; label?: string; folder?: string }, {
     } catch { return fail("couldn't store a copy"); }
     const url = `/api/files/${token}`;
     registerFile({ token, owner, path: join(dir, `${token}-${basename(src)}`), name, mime, bytes: size });
+    recordWork(ctx, name, workKind(basename(src)));
     return {
       content: [{ type: "text", text: `Saved "${name}" (${size} bytes). Download: ${url} — the link/card is shown in the chat under your reply automatically; tell them it's ready there, never read the link aloud, and do not publish it again.` }],
       details: { file: { url, name, bytes: size, mime } },
@@ -224,6 +244,7 @@ const makeDocument: Tool<{ title: string; text: string; format?: "pdf" | "md" | 
     } catch { return text("I couldn't store that document right now. Try again in a moment."); }
     const url = `/api/files/${token}`;
     registerFile({ token, owner, path, name, mime, bytes: bytes.length });
+    recordWork(ctx, title, format.toUpperCase());
     return {
       content: [{ type: "text", text: `Made "${title}" (${bytes.length} bytes). Download: ${url} — the link/card is shown in the chat under your reply automatically; tell them it's ready there, never read the link aloud, and do not call make_document again for this document.` }],
       details: { file: { url, name, bytes: bytes.length, mime } },
