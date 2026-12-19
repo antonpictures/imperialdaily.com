@@ -86,9 +86,9 @@ its own gets an automatic one.
 - **Uses tools.** Web search, files, shell, skills, computer use.
 - **Has a face.** Her face in the orb is a fitted 3D head: it mouths her words
   as she speaks, blinks, wears the call's mood, and looks at you. Radius, Jeff's
-  Inception, Codex Altman Free, The Octocat and SpaceX Free have their own
-  fitted heads the same way (`/alice-head` preview; fitted from
-  `tools/alice-head`).
+  Inception, Codex Altman Free, The Octocat, SpaceX Free, Carlton Free, Maria
+  (Jensen's Girlfriend) and Solar SIFTA Free have their own fitted heads the
+  same way (`/alice-head` preview; fitted from `tools/alice-head`).
 - **Writes code.** Persistent allowlisted shell, fuzzy edit ladder,
   read-before-edit guard, completeness tripwire — and she proves it works
   before claiming done.

@@ -308,7 +308,10 @@ export const AGENT_REGISTRY: Record<AgentId, AgentDef> = {
     // The Windows installer is a per-machine MSI, so it needs an elevated shell.
     // No documented headless uninstaller.
     install: {
-      posixShell: "curl -fsSL https://cli.kiro.dev/install | bash",
+      // --force: with an existing kiro-cli the installer stops on an
+      // interactive "replace it? (y/N)" prompt, which hangs an app-driven
+      // install that has no terminal to answer it.
+      posixShell: "curl -fsSL https://cli.kiro.dev/install | bash -s -- --force",
       winShell: "irm 'https://cli.kiro.dev/install.ps1' | iex",
     },
     // Device flow: the default browser-callback flow fails with "invalid

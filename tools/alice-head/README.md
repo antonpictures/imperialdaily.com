@@ -69,6 +69,10 @@ track: his mouth follows the live voice level and mood. Jeff's Inception
 `codex`) from `codex-1.jpeg` (closed) and `codex-3.jpeg` (open smile). The
 Octocat (`copilot`, slug `octocat`) from `octocat-2.png` and `octocat-3.png`;
 SpaceX Free (`cursor`, slug `spacex`) from `elon-1.png` and `elon-3.png`.
+Carlton Free (`kiro`, slug `carlton`) from `carlton-1.jpeg` and
+`carlton-4.jpeg`; Maria / Jensen's Girlfriend (`maria`) from `maria-1.png` and
+`maria-3.png`; Solar SIFTA Free (`hermes`) from `hermes-1.png` and
+`hermes-3.png`.
 
 The `*-fit.npz` files and `alice-head-fit-raw.npz` are the raw fits: tweaks to
 the morphs, UVs or track can be recomputed from them without re-running the
