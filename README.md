@@ -85,8 +85,9 @@ its own gets an automatic one.
 - **Remembers.** History and memory live in your own store, not a vendor's.
 - **Uses tools.** Web search, files, shell, skills, computer use.
 - **Has a face.** Her face in the orb is a fitted 3D head: it mouths her words
-  as she speaks, blinks, wears the call's mood, and looks at you
-  (`/alice-head` preview; fitted from `tools/alice-head`).
+  as she speaks, blinks, wears the call's mood, and looks at you. Radius has
+  his own fitted head the same way (`/alice-head` preview; fitted from
+  `tools/alice-head`).
 - **Writes code.** Persistent allowlisted shell, fuzzy edit ladder,
   read-before-edit guard, completeness tripwire — and she proves it works
   before claiming done.

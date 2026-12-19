@@ -7,9 +7,10 @@ import { keyPortrait } from "@/lib/portraitFrames";
 import { AliceHead } from "@/components/live/AliceHead";
 import type { MouthSpan } from "@companion/shared/speech/mouth";
 
-// The fitted 3D head is ON: mouth moves with her words, expressions track the
-// call's state. Flip to false to show Alice's plain portrait photo instead.
-const ALICE_3D_HEAD = true;
+// Characters with a fitted 3D head pack under public/<slug>-head/: the mesh
+// mouths their words and wears the call's state. Anyone not listed keeps the
+// drawn face and the portrait ladder.
+const HEAD_3D: ReadonlySet<string> = new Set(["alice", "radius"]);
 
 /** How opaque a thinking GIF is over the glass: fully, so the face reads as the
  *  character and nothing of the orb shows through it. */
@@ -52,11 +53,14 @@ export function OpenLiveOrb({ phase = "mark", mood = null, getLevels, getBands, 
   // The 3D head's own failure switch: a missing pack or dead WebGL falls back
   // to the portrait, never an empty oval.
   const [headFailed, setHeadFailed] = useState(false);
+  // A different speaker gets a fresh try at their own head pack.
+  useEffect(() => { setHeadFailed(false); }, [character]);
   // A face needs room to read; small marks and strip icons stay plain glass.
   const showFace = face ?? size >= ORB_FACE_MIN_SIZE;
-  // Alice's face is the fitted 3D head on the call-sized orb; every other
-  // character, and every small orb, keeps the drawn face.
-  const aliceHead = ALICE_3D_HEAD && character === "alice" && showFace && !paused && size >= 96 && !headFailed;
+  // A fitted 3D head is the character's face on the call-sized orb; every
+  // other character, and every small orb, keeps the drawn face.
+  const headSlug = character && HEAD_3D.has(character) ? character : null;
+  const aliceHead = !!headSlug && showFace && !paused && size >= 96 && !headFailed;
   const drawnFace = showFace && !aliceHead;
   const listening = phase === "listening" || phase === "dictateListening";
   const voice = listening || phase === "speaking";
@@ -167,7 +171,7 @@ export function OpenLiveOrb({ phase = "mark", mood = null, getLevels, getBands, 
         // looks out of the glass, mouths her words and wears the call's mood.
         <span aria-hidden className="absolute left-1/2 top-1/2 overflow-hidden"
           style={{ width: size / ORB_OVAL, height: size, borderRadius: "50%", transform: "translate(-50%, -50%)" }}>
-          <AliceHead size={size} phase={phase} mood={mood} getLevels={getLevels} mouthSpans={mouthSpans} mouthStart={mouthStart} lipSync={lipSync} paused={paused} onFail={() => setHeadFailed(true)} />
+          <AliceHead slug={headSlug!} size={size} phase={phase} mood={mood} getLevels={getLevels} mouthSpans={mouthSpans} mouthStart={mouthStart} lipSync={lipSync} paused={paused} onFail={() => setHeadFailed(true)} />
         </span>
       )}
       {showThinking && (

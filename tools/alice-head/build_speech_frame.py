@@ -26,13 +26,15 @@ closed = np.load(sys.argv[1])
 opened = np.load(sys.argv[2])
 photo_open = sys.argv[3]
 pack = pathlib.Path(sys.argv[4])
+PREFIX = sys.argv[5] if len(sys.argv) > 5 else "alice-head"
+PHOTO_PREFIX = PREFIX.split("-")[0]
 
 gnm_np = gnm_loader.load_gnm_from_remote(
     gnm_numpy.GNM, version=gnm_numpy.GNMMajorVersion.V4, variant=gnm_numpy.GNMVariant.HEAD)
 
-meta = json.loads((pack / "alice-head.json").read_text())
+meta = json.loads((pack / f"{PREFIX}.json").read_text())
 V = int(meta["vertexCount"]); T = int(meta["triangleCount"]); M = len(meta["morphNames"])
-raw = (pack / "alice-head.bin").read_bytes()
+raw = (pack / f"{PREFIX}.bin").read_bytes()
 off = 0
 pos = np.frombuffer(raw, "<f4", V * 3, off).reshape(V, 3).copy(); off += V * 3 * 4
 idx = np.frombuffer(raw, "<u4", T * 3, off).copy(); off += T * 3 * 4
@@ -95,14 +97,14 @@ out = b"".join([
     morphs.astype("<f4").tobytes(), cols.astype("<f4").tobytes(),
     uv.astype("<f4").tobytes(), uv_open.astype("<f4").tobytes(),
 ])
-(pack / "alice-head.bin").write_bytes(out)
+(pack / f"{PREFIX}.bin").write_bytes(out)
 meta["hasOpenUV"] = True
-(pack / "alice-head.json").write_text(json.dumps(meta))
+(pack / f"{PREFIX}.json").write_text(json.dumps(meta))
 
 im = Image.open(photo_open)
 if im.mode == "RGBA":
     bg = Image.new("RGB", im.size, (0, 0, 0)); bg.paste(im, mask=im.split()[3]); im = bg
 else:
     im = im.convert("RGB")
-im.save(pack / "alice-photo-open.jpg", quality=88)
-print("wrote", pack / "alice-head.bin", (pack / "alice-head.json"), "and alice-photo-open.jpg")
+im.save(pack / f"{PHOTO_PREFIX}-photo-open.jpg", quality=88)
+print("wrote", pack / f"{PREFIX}.bin", pack / f"{PREFIX}.json", f"and {PHOTO_PREFIX}-photo-open.jpg")

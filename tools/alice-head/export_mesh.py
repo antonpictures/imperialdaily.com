@@ -46,6 +46,8 @@ from gnm.shape import gnm_jax, gnm_numpy  # noqa: E402
 
 INPUT = pathlib.Path(sys.argv[1])
 OUT_DIR = pathlib.Path(sys.argv[2])
+PREFIX = sys.argv[3] if len(sys.argv) > 3 else "alice-head"
+PHOTO_PREFIX = PREFIX.split("-")[0]
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # The expression morph targets: GNM PCA components, named by what they do
@@ -259,13 +261,13 @@ morphs[:, :, 1] *= -1.0
 morphs[:, :, 2] *= -1.0
 
 # 6. Write the binary the viewer reads.
-with (OUT_DIR / "alice-head.bin").open("wb") as f:
+with (OUT_DIR / f"{PREFIX}.bin").open("wb") as f:
     f.write(vertices.tobytes())
     f.write(triangles.tobytes())
     f.write(morphs.tobytes())
     f.write(colors.tobytes())
     f.write(photo_uv.tobytes())
-(OUT_DIR / "alice-head.json").write_text(json.dumps({
+(OUT_DIR / f"{PREFIX}.json").write_text(json.dumps({
     "vertexCount": int(vertices.shape[0]),
     "triangleCount": int(triangles.shape[0]),
     "morphNames": morph_names,
@@ -280,11 +282,11 @@ if face_box:
     cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
     half = int(max(x1 - x0, y1 - y0) * 0.75)
     box = (max(0, cx - half), max(0, cy - half), min(width, cx + half), min(height, cy + half))
-    Image.fromarray(image).crop(box).resize((512, 512)).save(OUT_DIR / "alice-photo.jpg", quality=88)
+    Image.fromarray(image).crop(box).resize((512, 512)).save(OUT_DIR / f"{PHOTO_PREFIX}-photo.jpg", quality=88)
     print("portrait box", box)
 
 # 7. Write a plain OBJ (base mesh + UVs) for other 3D tools.
-with (OUT_DIR / "alice-head.obj").open("w") as f:
+with (OUT_DIR / f"{PREFIX}.obj").open("w") as f:
     f.write("# Alice's fitted GNM head\n")
     for x, y, z in vertices:
         f.write(f"v {x:.6f} {y:.6f} {z:.6f}\n")
@@ -293,5 +295,5 @@ with (OUT_DIR / "alice-head.obj").open("w") as f:
     for a, b, c in triangles:
         f.write(f"f {a+1}/{a+1} {b+1}/{b+1} {c+1}/{c+1}\n")
 
-print(f"Wrote {OUT_DIR}/alice-head.{{obj,bin,json}} "
+print(f"Wrote {OUT_DIR}/{PREFIX}.{{obj,bin,json}} "
       f"({vertices.shape[0]} vertices, {triangles.shape[0]} triangles, {len(morph_names)} morphs)")

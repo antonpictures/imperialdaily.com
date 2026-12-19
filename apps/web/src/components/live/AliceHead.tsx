@@ -5,12 +5,11 @@ import * as THREE from "three";
 import { mouthAt, type MouthSpan } from "@companion/shared/speech/mouth";
 import type { WaveOrbMood, WaveOrbState } from "@/lib/waveOrb";
 
-// Alice's fitted GNM head (made in Desktop/alice with GNM Prediction), drawn
-// inside her orb: the 3D mesh from public/alice-head looks out of the glass,
-// mouths her words and wears the call's feelings (brows, blinks, smile).
-// Everything it needs lives in public/alice-head/; deleting that folder and
-// this file removes it.
-const DATA = "/alice-head";
+// A character's fitted GNM head (GNM Prediction), drawn inside their orb: the
+// 3D mesh from public/<slug>-head/ looks out of the glass, mouths their words
+// and wears the call's feelings (brows, blinks, smile). Everything it needs
+// lives in public/<slug>-head/; deleting that folder and this file removes it.
+// `slug` picks the pack: "alice" -> /alice-head/alice-*, "radius" -> /radius-head/radius-*.
 
 /** Her tracked performance, fitted from the GIF: morph influences (the same
  *  channels as the head's morph targets) plus the head's axis-angle rotation,
@@ -57,6 +56,7 @@ function moodFace(mood: WaveOrbMood | null) {
 }
 
 export function AliceHead({
+  slug = "alice",
   size,
   phase = "idle",
   mood = null,
@@ -67,6 +67,8 @@ export function AliceHead({
   paused = false,
   onFail,
 }: {
+  /** Pack prefix under public/: <slug>-head/<slug>-head.{bin,json}, <slug>-photo.jpg. */
+  slug?: string;
   size: number;
   phase?: WaveOrbState;
   mood?: WaveOrbMood | null;
@@ -87,6 +89,7 @@ export function AliceHead({
     if (paused) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const DATA = `/${slug}-head`;
     let disposed = false;
     let raf = 0;
     let renderer: THREE.WebGLRenderer | null = null;
@@ -95,9 +98,9 @@ export function AliceHead({
 
     const load = async () => {
       const [meta, bin, trackJson] = await Promise.all([
-        fetch(`${DATA}/alice-head.json`).then((r) => r.json()),
-        fetch(`${DATA}/alice-head.bin`).then((r) => r.arrayBuffer()),
-        fetch(`${DATA}/alice-head-track.json`)
+        fetch(`${DATA}/${slug}-head.json`).then((r) => r.json()),
+        fetch(`${DATA}/${slug}-head.bin`).then((r) => r.arrayBuffer()),
+        fetch(`${DATA}/${slug}-head-track.json`)
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null),
       ]);
@@ -260,13 +263,13 @@ export function AliceHead({
       const PHOTO_TEXTURE = true;
       if (PHOTO_TEXTURE && photoUV) {
         const loader = new THREE.TextureLoader();
-        loader.load(`${DATA}/alice-photo.jpg`, (tex) => {
+        loader.load(`${DATA}/${slug}-photo.jpg`, (tex) => {
           if (disposed) { tex.dispose(); return; }
           tex.colorSpace = THREE.SRGBColorSpace;
           if (!openUV) { buildMaterial(tex); return; }
           // The open-mouth frame, used only while the fitted mouthOpen morph
           // opens: her real lips and teeth there instead of a stretched smile.
-          loader.load(`${DATA}/alice-photo-open.jpg`, (openTex) => {
+          loader.load(`${DATA}/${slug}-photo-open.jpg`, (openTex) => {
             if (disposed) { openTex.dispose(); return; }
             openTex.colorSpace = THREE.SRGBColorSpace;
             headUniforms.uOpenMap.value = openTex;
@@ -434,7 +437,7 @@ export function AliceHead({
     };
     // onFail is a stable callback from the caller; the live inputs ride `live`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [size, paused]);
+  }, [size, paused, slug]);
 
   // The bottom edge feathers into the glass so the neck/shoulder cut never
   // reads as a hinge pinched against the oval's rim.

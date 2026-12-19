@@ -1,18 +1,21 @@
-# Alice's 3D GNM head
+# A character's 3D GNM head
 
-How the fitted 3D head in Alice's orb is produced, and how to rebuild it.
+How the fitted 3D heads in the orbs are produced, and how to rebuild them.
+One pack per character: `alice` (`apps/web/public/alice-head/`) and `radius`
+(`apps/web/public/radius-head/`); `AliceHead.tsx` takes a `slug` and loads
+`public/<slug>-head/<slug>-*`.
 
 ## What ships in the web app
 
-`apps/web/public/alice-head/` is the runtime pack `AliceHead.tsx` fetches:
+`apps/web/public/<slug>-head/` is the runtime pack `AliceHead.tsx` fetches:
 
 | File | What |
 |---|---|
-| `alice-head.json` | counts + morph target names (`hasOpenUV` when the speech frame is baked in) |
-| `alice-head.bin` | float32 positions, uint32 indices, float32 morph deltas, colors, photo UVs, open-photo UVs |
-| `alice-photo.jpg` | closed-mouth portrait used as the mesh texture |
-| `alice-photo-open.jpg` | open-mouth portrait, blended in while the mouth opens |
-| `alice-head-track.json` | 75-frame @ 25 fps track from the GIF fit: 7 morph channels + head turn, ping-ponged in the renderer |
+| `<slug>-head.json` | counts + morph target names (`hasOpenUV` when the speech frame is baked in) |
+| `<slug>-head.bin` | float32 positions, uint32 indices, float32 morph deltas, colors, photo UVs, open-photo UVs |
+| `<slug>-photo.jpg` | closed-mouth portrait used as the mesh texture |
+| `<slug>-photo-open.jpg` | open-mouth portrait, blended in while the mouth opens |
+| `<slug>-head-track.json` | optional 75-frame @ 25 fps track: 7 morph channels + head turn (Alice only; Radius uses the live sway) |
 
 `apps/web/src/app/alice-head/page.tsx` is a preview route showing the head in
 four call states. `apps/web/public/portraits/alice-photo.jpg` is the character
@@ -40,8 +43,9 @@ Point `GNM_DIR` at the GNM checkout (defaults to `~/Desktop/alice/gnm`).
 Source images live in `ai faces/1 Alice of SIFTA Free/`.
 
 ```sh
+# SLUG is alice or radius; sources live in "ai faces/...".
 # 1. Head mesh + morph deltas from the closed-mouth portrait
-.venv/bin/python tools/alice-head/export_mesh.py "ALCE PHOTO.png" apps/web/public/alice-head
+.venv/bin/python tools/alice-head/export_mesh.py "ALCE PHOTO.png" apps/web/public/$SLUG-head $SLUG-head
 
 # 2. Fits for the speech frame (closed + open-mouth portrait)
 .venv/bin/python tools/alice-head/fit_params.py "ALCE PHOTO.png" tools/alice-head/closed-fit.npz
@@ -50,12 +54,16 @@ Source images live in `ai faces/1 Alice of SIFTA Free/`.
 # 3. Bake the mouthOpen morph + open-photo UVs + texture into the pack
 .venv/bin/python tools/alice-head/build_speech_frame.py \
   tools/alice-head/closed-fit.npz tools/alice-head/open-fit.npz \
-  "ALCE PHOTO mouth open copy.png" apps/web/public/alice-head
+  "ALCE PHOTO mouth open copy.png" apps/web/public/$SLUG-head $SLUG-head
 
-# 4. Per-frame track from a video clip (GIF converted to mp4 first)
+# 4. Per-frame track from a video clip (Alice: the GIF converted to mp4 first)
 ffmpeg -i "Alice Video.gif" -vf fps=25 -pix_fmt yuv420p alice-source.mp4
 .venv/bin/python tools/alice-head/export_video_track.py alice-source.mp4 alice-head-track.json 25
 ```
+
+Radius's pack is built the same way from `ai faces/4 Radius/Radius --2.png`
+(closed mouth, frame 1) and `Radius --3.png` (open smile, frame 2), with no
+track: his mouth follows the live voice level and mood.
 
 The `*-fit.npz` files and `alice-head-fit-raw.npz` are the raw fits: tweaks to
 the morphs, UVs or track can be recomputed from them without re-running the
