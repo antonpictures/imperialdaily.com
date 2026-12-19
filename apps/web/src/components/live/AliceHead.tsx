@@ -367,15 +367,19 @@ export function AliceHead({
         cur.browsUp = ease(cur.browsUp, browsUp);
         cur.browDown = ease(cur.browDown, browDown);
         cur.blink = blink;
+        // The fitted open mouth (mouthOpen) is the real open pose: the old PCA
+        // mouth shapes (smile, wide, spread) fight it and gave her a second
+        // upper lip. They get out of its way as the mouth opens.
+        const closedness = 1 - Math.min(1, cur.open);
         set(MOUTH_OPEN, cur.open);
         // The texture follows the same opening: closed photo at rest, the
         // open-mouth photo's lips and teeth as the mouth opens. It leads the
         // geometry slightly so the two lip sets don't double-expose mid-open.
         const tx = Math.max(0, Math.min(1, (cur.open - 0.05) / 0.35));
         headUniforms.uMouthOpen.value = tx * tx * (3 - 2 * tx);
-        set(MOUTH_WIDE, cur.wide * 0.4);
-        set(MOUTH_SPREAD, cur.spread);
-        set(SMILE, cur.smile);
+        set(MOUTH_WIDE, cur.wide * 0.4 * closedness);
+        set(MOUTH_SPREAD, cur.spread * closedness);
+        set(SMILE, cur.smile * closedness);
         set(BLINK, blink);
         set(BROWS_UP, cur.browsUp);
         set(BROW_DOWN, cur.browDown);
