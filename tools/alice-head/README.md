@@ -63,7 +63,9 @@ ffmpeg -i "Alice Video.gif" -vf fps=25 -pix_fmt yuv420p alice-source.mp4
 
 Radius's pack is built the same way from `ai faces/4 Radius/Radius --2.png`
 (closed mouth, frame 1) and `Radius --3.png` (open smile, frame 2), with no
-track: his mouth follows the live voice level and mood.
+track: his mouth follows the live voice level and mood. Jeff's Inception
+(`provider-inception` in `OpenLiveOrb.tsx`, slug `inception`) likewise from
+`inception-1.png` and `inception-2.png`.
 
 The `*-fit.npz` files and `alice-head-fit-raw.npz` are the raw fits: tweaks to
 the morphs, UVs or track can be recomputed from them without re-running the

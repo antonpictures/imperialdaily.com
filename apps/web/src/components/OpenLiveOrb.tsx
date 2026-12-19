@@ -9,8 +9,9 @@ import type { MouthSpan } from "@companion/shared/speech/mouth";
 
 // Characters with a fitted 3D head pack under public/<slug>-head/: the mesh
 // mouths their words and wears the call's state. Anyone not listed keeps the
-// drawn face and the portrait ladder.
-const HEAD_3D: ReadonlySet<string> = new Set(["alice", "radius"]);
+// drawn face and the portrait ladder. Jeff's Inception line id is
+// "provider-inception"; his pack is public/inception-head/.
+const HEAD_3D: Readonly<Record<string, string>> = { alice: "alice", radius: "radius", "provider-inception": "inception" };
 
 /** How opaque a thinking GIF is over the glass: fully, so the face reads as the
  *  character and nothing of the orb shows through it. */
@@ -59,7 +60,7 @@ export function OpenLiveOrb({ phase = "mark", mood = null, getLevels, getBands, 
   const showFace = face ?? size >= ORB_FACE_MIN_SIZE;
   // A fitted 3D head is the character's face on the call-sized orb; every
   // other character, and every small orb, keeps the drawn face.
-  const headSlug = character && HEAD_3D.has(character) ? character : null;
+  const headSlug = character ? HEAD_3D[character] ?? null : null;
   const aliceHead = !!headSlug && showFace && !paused && size >= 96 && !headFailed;
   const drawnFace = showFace && !aliceHead;
   const listening = phase === "listening" || phase === "dictateListening";

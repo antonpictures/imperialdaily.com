@@ -52,6 +52,20 @@ describe("pickSpeaker", () => {
     expect(pickSpeaker("Alice, your call", cast, "nicole", "Nora")).toBe(HOST_ID);
   });
 
+  it("a line's long display name answers to its first word", () => {
+    const line = [card("provider-inception", "Jeff's Inception Free"), card("radius", "Radius")];
+    expect(pickSpeaker("What do you think, Jeff?", line, "radius", "Jeff's Inception Free", "provider-inception")).toBe("provider-inception");
+    expect(pickSpeaker("Jeff, I was asking you.", line, "radius", "Jeff's Inception Free", "provider-inception")).toBe("provider-inception");
+    expect(mentionedSpeaker("Jeff talk to me", line, "Jeff's Inception Free", "provider-inception")).toBe("provider-inception");
+    expect(pickSpeaker("Solar, your take?", [card("hermes", "Solar SIFTA Free"), card("radius", "Radius")], "radius", "Solar SIFTA Free", "hermes")).toBe("hermes");
+    expect(pickSpeaker("Cleopatra, what now?", [card("opencode", "Cleopatra starring Tiffany Rothman"), card("radius", "Radius")], "radius", "Cleopatra starring Tiffany Rothman", "opencode")).toBe("opencode");
+    // An article never claims the floor, and an unrelated short form is not a name.
+    const octo = [card("copilot", "The Octocat Free"), card("radius", "Radius")];
+    expect(pickSpeaker("the thing is, what now?", octo, "radius", "The Octocat Free", "copilot")).toBe("radius");
+    expect(pickSpeaker("Octocat, what now?", octo, "radius", "The Octocat Free", "copilot")).toBe("copilot");
+    expect(pickSpeaker("Carl, what now?", [card("kiro", "Carlton is Free"), card("radius", "Radius")], "radius", "Carlton is Free", "kiro")).toBe("radius");
+  });
+
   it("a sticky addressee who left the call falls back to the host", () => {
     expect(pickSpeaker("and then?", cast.slice(0, 2), "adam", "Alice")).toBe(HOST_ID);
   });

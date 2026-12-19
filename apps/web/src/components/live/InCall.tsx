@@ -82,23 +82,22 @@ export function InCall(props: InCallProps) {
   const speakerPortrait = speakerCard?.portrait ?? null;
   const speakerPortraits = speakerCard?.portraits ?? null;
   const warming = useLiveStore((s) => s.warming);
-  // The orb is the line's character face: the line's operator is the character
-  // even when the person holds the floor (they have no card of their own).
+  // Whoever holds the floor wears their own face and thinking loop; the line's
+  // operator is the character only for a speaker with no card of their own
+  // (the owner) and before anyone speaks.
   const lineOperator = useLiveStore((s) => s.lines?.find((l) => l.id === s.activeLine)?.operator ?? null);
-  const speakerCharacter = lineOperator ?? speakerCard?.id ?? null;
-  // A thinking portrait belongs to whoever's face the orb is wearing, which is
-  // the line's operator — not necessarily the person holding the floor.
+  const speakerCharacter = speakerCard?.id ?? lineOperator ?? null;
   const baseThinkingPortrait = useLiveStore((s) => {
-    const id = s.lines?.find((l) => l.id === s.activeLine)?.operator ?? s.activeSpeaker;
-    return s.cast.find((c) => c.id === id)?.thinkingPortrait
-      ?? s.cast.find((c) => c.id === s.activeSpeaker)?.thinkingPortrait
-      ?? null;
+    const active = s.cast.find((c) => c.id === s.activeSpeaker);
+    if (active) return active.thinkingPortrait ?? null;
+    const operator = s.lines?.find((l) => l.id === s.activeLine)?.operator;
+    return (operator ? s.cast.find((c) => c.id === operator)?.thinkingPortrait : null) ?? null;
   });
   // During warm-up the orb may show a face while the engine loads: always the
   // character's own - its thinking GIF, else its portrait - never another's.
   const warmPortrait = useLiveStore((s) => {
-    const id = s.lines?.find((l) => l.id === s.activeLine)?.operator ?? s.activeSpeaker;
-    const c = s.cast.find((x) => x.id === id) ?? s.cast.find((x) => x.id === s.activeSpeaker);
+    const operator = s.lines?.find((l) => l.id === s.activeLine)?.operator;
+    const c = s.cast.find((x) => x.id === s.activeSpeaker) ?? s.cast.find((x) => x.id === operator);
     return c?.portrait ?? c?.portraits?.[0] ?? null;
   });
   const speakerThinkingPortrait = baseThinkingPortrait ?? (warming ? warmPortrait : null);

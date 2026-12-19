@@ -123,6 +123,27 @@ export function findCharacterInText<T extends { id: string; name: string; aliase
 }
 
 /**
+ * The words a display name answers to: the whole name, plus its first real
+ * word when it is longer — the host's line name "Jeff's Inception Free"
+ * answers to "Jeff", "Solar SIFTA Free" to "Solar", "Cleopatra starring
+ * Tiffany Rothman" to "Cleopatra". Articles and lead-in words never count
+ * ("The Octocat Free" answers to "Octocat", not "The").
+ */
+export function addressNames(name: string): string[] {
+  const out = [name];
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return out;
+  for (const w of words) {
+    const clean = w.replace(/['’]s$/i, "").replace(/[^A-Za-z0-9'-]/g, "");
+    if (!clean || STOP_NAMES.has(clean.toLowerCase())) continue;
+    if (clean.toLowerCase() !== name.trim().toLowerCase()) out.push(clean);
+    break;
+  }
+  return out;
+}
+const STOP_NAMES = new Set(["the", "a", "an", "of", "is", "and", "at", "in", "for", "to"]);
+
+/**
  * The character this turn belongs to:
  * - a participant named in the utterance (earliest mention wins) answers;
  * - otherwise the sticky addressee (whoever answered last, host by default);
@@ -138,8 +159,10 @@ export function mentionedSpeaker(
 ): string | undefined {
   let best: { id: string; at: number; len: number } | undefined;
   for (const card of participants) {
-    const names = card.id === hostId ? [hostName, card.name, card.id, ...(card.aliases ?? [])] : [card.name, card.id, ...(card.aliases ?? [])];
-    for (const name of names) {
+    const names = card.id === hostId
+      ? [...addressNames(hostName), ...addressNames(card.name)]
+      : addressNames(card.name);
+    for (const name of [card.id, ...(card.aliases ?? []), ...names]) {
       if (!name) continue;
       const m = new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").exec(text);
       if (!m) continue;

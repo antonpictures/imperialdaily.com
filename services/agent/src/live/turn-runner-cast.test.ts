@@ -154,6 +154,21 @@ test("a forced speaker answers whatever the words say, once", async () => {
   expect(speakers).toEqual(["maria", "maria"]);
 });
 
+test("a newcomer's greeting speaks as the guest but does not take the floor", async () => {
+  const speakers: string[] = [];
+  const runner = new LiveTurnRunner(look, {}, { approve: allowAll, onSpeaker: (id) => speakers.push(id) });
+  runner.setParticipants(["alice", "maria"]);
+  runner.speakNextAs("maria");
+  asked.length = 0;
+  await runner.runTurn("Maria just joined this call.", [], () => {}, new AbortController().signal, undefined, true);
+  const sys = asked[0]?.messages[0];
+  expect(sys && "text" in sys && sys.text).toContain("answering this one reply as Jensen's Girlfriend Free");
+  // The greeting is one-shot: the next unnamed turn is the host's again.
+  const after = await ask(runner, "and then?");
+  expect(after).not.toContain("answering this one reply as Jensen's Girlfriend Free");
+  expect(speakers).toEqual(["maria", "alice"]);
+});
+
 test("forcing the host chairs instead of answering for the guest", async () => {
   const speakers: string[] = [];
   const runner = new LiveTurnRunner(look, {}, { approve: allowAll, onSpeaker: (id) => speakers.push(id) });

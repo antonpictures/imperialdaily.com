@@ -813,7 +813,10 @@ export class LiveTurnRunner {
     // no-recall, reactions) can emit text: otherwise the orb and voice stay on
     // the previous speaker while the transcript names the new one.
     if (charactersEnabled()) {
-      this.stickySpeaker = turnSpeakerId;
+      // Only a turn the owner's utterance opened moves the floor: a proactive
+      // turn (a newcomer's greeting, a remark) speaks as its announced speaker
+      // without handing them every unnamed turn that follows.
+      if (!proactive) this.stickySpeaker = turnSpeakerId;
       this.opts.onSpeaker?.(turnSpeakerId);
     }
     // The call LINE is the inference channel for the whole call: every
