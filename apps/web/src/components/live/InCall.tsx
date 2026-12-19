@@ -86,10 +86,20 @@ export function InCall(props: InCallProps) {
   // operator is the character only for a speaker with no card of their own
   // (the owner) and before anyone speaks.
   const lineOperator = useLiveStore((s) => s.lines?.find((l) => l.id === s.activeLine)?.operator ?? null);
-  const speakerCharacter = speakerCard?.id ?? lineOperator ?? null;
+  // The floor-holder is known by id even before their card loads: a guest whose
+  // card has not arrived yet must not borrow the line operator's face or
+  // thinking loop (Cleopatra's face while Alice talks). The operator is the
+  // fallback only for a speaker who is no character at all (the owner).
+  const activeSpeakerId = useLiveStore((s) => s.activeSpeaker);
+  const speakerIsCast = useLiveStore((s) => s.lines?.some((l) => l.operator === s.activeSpeaker) || s.participants.includes(s.activeSpeaker));
+  const speakerCharacter = speakerCard?.id ?? (speakerIsCast ? activeSpeakerId : lineOperator) ?? null;
   const baseThinkingPortrait = useLiveStore((s) => {
     const active = s.cast.find((c) => c.id === s.activeSpeaker);
     if (active) return active.thinkingPortrait ?? null;
+    // A character whose card is not loaded yet gets no thinking loop at all:
+    // showing the operator's would put Cleopatra's face on Alice's turn.
+    const isCast = s.lines?.some((l) => l.operator === s.activeSpeaker) || s.participants.includes(s.activeSpeaker);
+    if (isCast) return null;
     const operator = s.lines?.find((l) => l.id === s.activeLine)?.operator;
     return (operator ? s.cast.find((c) => c.id === operator)?.thinkingPortrait : null) ?? null;
   });
