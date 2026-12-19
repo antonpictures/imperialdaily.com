@@ -164,9 +164,11 @@ export function OpenLiveOrb({ phase = "mark", mood = null, getLevels, getBands, 
   // The canvas is wider than the ball to leave room for its glow; the negative
   // margin keeps the layout footprint at exactly `size`. The animated thinking
   // GIF rides over the face oval (same session/cover oval) only while the model
-  // is thinking, so the regular smile ladder owns every other phase.
+  // is thinking, so the regular smile ladder owns every other phase. A fitted
+  // 3D head owns thinking itself (furrowed brow, slow blink, tilted head), so
+  // the old 2D GIF must not cover it.
   const box = size / WAVE_ORB_RADIUS;
-  const showThinking = (phase === "thinking" || !!warming) && !!thinkingPortrait && !paused;
+  const showThinking = (phase === "thinking" || !!warming) && !!thinkingPortrait && !paused && !aliceHead;
   return (
     <span className="relative inline-block shrink-0 align-middle" style={{ width: size, height: size, pointerEvents: "none" }}>
       <canvas ref={canvas} aria-hidden
