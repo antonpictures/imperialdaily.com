@@ -145,7 +145,11 @@ export const AGENT_REGISTRY: Record<AgentId, AgentDef> = {
     label: "Cursor",
     brand: {},
     logoSrc: "/agents/cursor.svg",
-    adapter: { command: "agent", args: ["acp"] },
+    // --trust: the ACP server refuses to run in a folder it has not been
+    // told to trust ("Workspace Trust Required"), which kills the agent on
+    // the first turn in a fresh workspace. The app's own approval layer still
+    // governs tool actions; this only skips the folder-trust dialog.
+    adapter: { command: "agent", args: ["acp", "--trust"] },
     // Cursor renamed its binary `cursor-agent` → `agent`; both land on PATH.
     bins: ["agent", "cursor-agent"],
     // No npm package or uninstaller — a curl script installs into ~/.local/bin.
