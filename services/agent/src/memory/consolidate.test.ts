@@ -16,3 +16,12 @@ test("an age becomes the owner's only when they say it of themselves", async () 
   expect(quickFacts(["I'm 49 years old"], "c1")).toEqual([{ kind: "person", text: "The user is 49 years old.", chatId: "c1" }]);
   expect(quickFacts(["my age is 49"], "c1")).toEqual([{ kind: "person", text: "The user is 49 years old.", chatId: "c1" }]);
 });
+
+test("a name is only taken from an explicit introduction, never from 'I am …'", async () => {
+  const { quickFacts } = await import("./consolidate.ts");
+  // TV narration and ordinary sentences: "I am sorry" must not become a name.
+  expect(quickFacts(["I am sorry."], "c1")).toEqual([]);
+  expect(quickFacts(["I am watching a video about Julia."], "c1")).toEqual([]);
+  expect(quickFacts(["my name is George"], "c1")).toEqual([{ kind: "person", text: "The user's name is George.", chatId: "c1" }]);
+  expect(quickFacts(["call me Geo"], "c1")).toEqual([{ kind: "person", text: "The user's name is Geo.", chatId: "c1" }]);
+});

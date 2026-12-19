@@ -68,6 +68,16 @@ describe("what a brain remembers", () => {
     expect(notes.rememberedName()).toBe("Ada");
   });
 
+  it("refuses a second name beside the one it knows", async () => {
+    // A name heard in passing (TV, a video, a guess) must not replace or
+    // shadow the owner's name; an explicit "my name is …" turn rewrites it
+    // in place through the owner-name path instead.
+    await seed(["My name is George."]);
+    expect(await said("My name is Julia.")).toContain("I have the user's name as George");
+    expect(stored().map((n: string | { text: string }) => (typeof n === "string" ? n : n.text))).toEqual(["My name is George."]);
+    expect(await said("My name is George.")).toBe("Already remembered.");
+  });
+
   it("refuses to save another clock reading", async () => {
     expect((await notes.addNote("1:59 PM on Tuesday, December 8, 2026"))?.ok).toBe(false);
     expect(stored()).toEqual([]);

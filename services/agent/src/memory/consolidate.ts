@@ -34,7 +34,10 @@ export function turnEnded(): void {
 export function quickFacts(lines: string[], chatId: string): Fact[] {
   const out: Fact[] = [];
   for (const line of lines) {
-    const name = line.match(/\b(?:my name is|call me|i am)\s+([A-Z][\w'-]{1,30})/);
+    // A name is only what they say of themselves, in so many words. "I am …"
+    // is not a name: TV narration and ordinary sentences ("I am sorry") were
+    // saved as the owner's name that way.
+    const name = line.match(/\b(?:my name is|call me)\s+([A-Z][\w'-]{1,30})/);
     if (name) out.push({ kind: "person", text: `The user's name is ${name[1]}.`, chatId });
     // An age is the owner's only when they say it of themselves. "Alva is 22
     // years old" used to be stored as "The user is 22 years old."

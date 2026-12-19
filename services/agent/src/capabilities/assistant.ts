@@ -3,7 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "no
 import { basename, extname, join } from "node:path";
 import { z } from "zod";
 import { filesDirFor, LOCAL_OWNER, registerFile } from "@companion/db";
-import { addNote, deleteNote, readNotes } from "../memory/notes.js";
+import { addNote, deleteNote, readNotes, rememberedName } from "../memory/notes.js";
 import { runWorker } from "../live/worker.js";
 import { appendCharacterMemory } from "../characters/memory.js";
 import { appendWork } from "../memory/worklog.js";
@@ -116,6 +116,15 @@ const remember: Tool<{ note: string }, null> = {
     if (ctx.provenance === "pasted" || ctx.provenance === "overheard") {
       const from = ctx.provenance === "pasted" ? "pasted material" : "overheard audio";
       return text(`That came from ${from}, not from the user — I won't save it unless they explicitly ask. Ask them first.`);
+    }
+    // One name, one note: an explicit "my name is X" already rewrites it in
+    // place earlier in the turn. A note claiming a different name came from
+    // somewhere else (a video, a guess), not from the user introducing
+    // themselves, so it is refused instead of piling a second name beside it.
+    const claimed = String(args.note ?? "").match(/\b(?:my|the user'?s|their)\s+name\s+is\s+([A-Z][\w'-]{1,30})/i);
+    const known = rememberedName(ctx.owner);
+    if (claimed && known && claimed[1]!.toLowerCase() !== known.toLowerCase()) {
+      return text(`I have the user's name as ${known}. If that's wrong, they can say "my name is ${claimed[1]}" and I'll change it.`);
     }
     // A guest holding the floor remembers in their OWN memory, kept beside
     // their card — continuity for them, not another line in the owner's notes.
