@@ -28,7 +28,7 @@ const samples = <const I extends { p50: string; p95?: string }>(into: I) =>
 const PROVIDER_IDS = [
   "anthropic", "openai", "minimax", "ollama", "ollama-cloud", "groq", "openrouter", "deepseek",
   "mistral", "xai", "google", "together", "fireworks", "cerebras", "perplexity", "opencode-go", "opencode-zen", "nvidia",
-  "radius", "inception", "nous",
+  "radius", "inception", "nous", "pups",
 ] as const;
 const AGENT_IDS = ["codex", "cursor", "opencode", "hermes", "copilot", "kiro"] as const;
 const BRAIN_IDS = [...PROVIDER_IDS, ...AGENT_IDS] as const;
@@ -460,7 +460,7 @@ const events = {
     limit: { perDayPerKey: 3, dayKey: ["kind", "action"] },
   },
   tray_action: {
-    props: { action: en(["open", "new_call", "new_flow", "flow_on", "flow_off", "dictate_on", "dictate_off", "talk_hands_free", "talk_ptt", "allow_accessibility", "settings", "quit"]) },
+    props: { action: en(["open", "new_call", "new_flow", "stop_flow", "flow_on", "flow_off", "dictate_on", "dictate_off", "talk_hands_free", "talk_ptt", "allow_accessibility", "settings", "quit"]) },
   },
   remote_ollama_prompt: {
     props: {
