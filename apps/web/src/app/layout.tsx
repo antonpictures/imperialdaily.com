@@ -18,8 +18,34 @@ const BOOT_LOOK = `try{var a=window.openlive&&window.openlive.appearance&&window
 
 /** The window title is the assistant's name (Settings → General), read per
  *  request like the rest of this layout; the client hook keeps it current
- *  after a rename without a reload. */
+ *  after a rename without a reload. On the public website the page is the
+ *  product, not one character: its title and description are the brand's, so
+ *  searching for Imperial Daily finds it instead of "Alice". */
 export function generateMetadata(): Metadata {
+  const hosted = (process.env.ALICE_PROFILE ?? process.env.NEXT_PUBLIC_PROFILE ?? "").trim() === "hosted";
+  if (hosted) {
+    const title = "Imperial Daily - The Super Agent you can Call";
+    const description = "Imperial Daily is the Super Agent you can Call: a cast of characters that hear you, remember you and answer out loud. Meet Alice, Radius, Carlton, Codex, SpaceX, The Octocat and more.";
+    return {
+      metadataBase: new URL("https://imperialdaily.com"),
+      title: { default: title, template: "%s · Imperial Daily" },
+      description,
+      applicationName: "Imperial Daily",
+      keywords: ["Imperial Daily", "imperialdaily", "super agent", "AI agent", "voice agent", "AI companion", "call an AI", "Alice of SIFTA"],
+      alternates: { canonical: "/" },
+      robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
+      openGraph: {
+        type: "website",
+        siteName: "Imperial Daily",
+        title,
+        description,
+        url: "https://imperialdaily.com/",
+        images: [{ url: "/og.jpg", width: 1200, height: 630, alt: "Imperial Daily - The Super Agent you can Call" }],
+      },
+      twitter: { card: "summary_large_image", title, description, images: ["/og.jpg"] },
+      appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Imperial Daily" },
+    };
+  }
   return {
     title: cleanAssistantName(getSetting("assistantName")),
     description: "Alice, built by SIFTA: the superintelligence you can call. Hears you, remembers you, answers out loud. Bring your own model or talk to your coding agents — the whole voice loop runs on your device.",
@@ -58,12 +84,24 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // deploy that forgot the public var used to render the desktop app's whole
   // chrome — folders, agents, model menus — to visitors.
   const profile = (process.env.ALICE_PROFILE ?? process.env.NEXT_PUBLIC_PROFILE ?? "").trim();
+  const hosted = profile === "hosted";
+  // What search engines read about the site: the brand, the product, and where
+  // it lives. Only the public website; the desktop app is not a web page.
+  const structuredData = hosted ? {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "Organization", "@id": "https://imperialdaily.com/#org", name: "Imperial Daily", url: "https://imperialdaily.com/", logo: "https://imperialdaily.com/icon.svg" },
+      { "@type": "WebSite", "@id": "https://imperialdaily.com/#site", url: "https://imperialdaily.com/", name: "Imperial Daily", description: "The Super Agent you can Call", publisher: { "@id": "https://imperialdaily.com/#org" } },
+      { "@type": "SoftwareApplication", name: "Imperial Daily", applicationCategory: "ProductivityApplication", operatingSystem: "Web, macOS, Windows, Linux", url: "https://imperialdaily.com/", description: "A cast of AI characters that hear you, remember you and answer out loud.", offers: { "@type": "Offer", price: "0", priceCurrency: "USD" } },
+    ],
+  } : null;
   return (
     <html lang="en" suppressHydrationWarning data-profile={profile || undefined} className={`${geistSans.variable} ${geistMono.variable}`}>
       <head>
         {/* Before the first paint: the desktop shell says which look this window
             wears, so a glass window never flashes flat. lib/look.ts takes over. */}
         <script dangerouslySetInnerHTML={{ __html: BOOT_LOOK }} />
+        {structuredData && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData) }} />}
       </head>
       <body className="h-full antialiased">
         <Providers saved={remembered()}>{children}</Providers>
