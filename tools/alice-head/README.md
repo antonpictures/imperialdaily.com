@@ -74,6 +74,32 @@ Carlton Free (`kiro`, slug `carlton`) from `carlton-1.jpeg` and
 `maria-3.png`; Solar SIFTA Free (`hermes`) from `hermes-1.png` and
 `hermes-3.png`.
 
+Solar's current pack was rebuilt from a front-on photo set instead, with
+`build_head.py` (one identity and camera from a neutral photo; each other
+photo contributes only its expression as a named morph, masked to the
+region it should move):
+
+```sh
+# fits: neutral (base), mouth wide open, smile, wide-eyed surprise
+for p in "Solar - (5).jpeg:base" "Solar -.jpeg:open" "Solar - (2).jpeg:smile" "Solar - (4).jpeg:surprise"; do
+  .venv/bin/python tools/alice-head/fit_params.py "/Users/ioanganton/Desktop/solar/${p%%:*}" tools/alice-head/solar/${p##*:}-fit.npz
+done
+.venv/bin/python tools/alice-head/build_head.py \
+  --base tools/alice-head/solar/base-fit.npz --base-photo "/Users/ioanganton/Desktop/solar/Solar - (5).jpeg" \
+  --morph mouthOpen:tools/alice-head/solar/open-fit.npz:lower --open-photo "/Users/ioanganton/Desktop/solar/Solar -.jpeg" \
+  --morph smile:tools/alice-head/solar/smile-fit.npz:lower:0.6 \
+  --morph browsUp:tools/alice-head/solar/surprise-fit.npz:upper \
+  --out apps/web/public/hermes-head --prefix hermes-head
+# look at it without a browser: neutral / open / smile / surprise
+.venv/bin/python tools/alice-head/preview_pack.py apps/web/public/hermes-head hermes-head /tmp/solar.png --morph smile=1
+```
+
+`headpack.py` is the shared texture framing: the mesh UVs and every texture
+(closed, open) come from one square crop, so the photo's detail lands on the
+features it came from and does not jump when the mouth opens. A morph whose
+delta is real photo geometry is listed in the pack's `rawMorphs` and is not
+rescaled by the viewer.
+
 The `*-fit.npz` files and `alice-head-fit-raw.npz` are the raw fits: tweaks to
 the morphs, UVs or track can be recomputed from them without re-running the
 minutes-long fits.

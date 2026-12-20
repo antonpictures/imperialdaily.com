@@ -83,6 +83,14 @@ depth = np.where(np.abs(pix[:, 2]) < 1e-6, 1e-6, pix[:, 2])
 W_c = float(closed["width"]); H_c = float(closed["height"])
 uv_open = np.stack([np.clip(pix[:, 0] / depth / W_c, 0, 1),
                     np.clip(1.0 - pix[:, 1] / depth / H_c, 0, 1)], axis=1).astype(np.float32)
+# The closed texture is a crop (export_mesh's textureBox); the open UVs are
+# computed full-frame, so they must land in the same crop.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import headpack  # noqa: E402
+
+box = meta.get("textureBox")
+if box:
+    uv_open = headpack.remap_uv(uv_open, tuple(int(v) for v in box), int(W_c), int(H_c)).astype(np.float32)
 
 # 3. Swap the mouthOpen morph for the fitted expression difference.
 names = list(meta["morphNames"])

@@ -107,7 +107,7 @@ export function AliceHead({
       if (disposed) return;
       const track: HeadTrack | null = trackJson && Array.isArray(trackJson.frames) && trackJson.frames.length > 1
         && trackJson.fps > 0 && trackJson.duration > 0 ? (trackJson as HeadTrack) : null;
-      const { vertexCount: V, triangleCount: T, morphNames, hasColors, hasUV, hasOpenUV } = meta as { vertexCount: number; triangleCount: number; morphNames: string[]; hasColors?: boolean; hasUV?: boolean; hasOpenUV?: boolean };
+      const { vertexCount: V, triangleCount: T, morphNames, hasColors, hasUV, hasOpenUV, rawMorphs } = meta as { vertexCount: number; triangleCount: number; morphNames: string[]; hasColors?: boolean; hasUV?: boolean; hasOpenUV?: boolean; rawMorphs?: string[] };
       // The binary: float32 positions, uint32 indices, float32 morph deltas, colours.
       let offset = 0;
       const take = (Ctor: typeof Float32Array | typeof Uint32Array, length: number) => {
@@ -123,10 +123,13 @@ export function AliceHead({
       // The open-mouth photo's own UVs, for its texture swap while she talks.
       const openUV = hasOpenUV ? take(Float32Array, V * 2) as Float32Array : null;
       // Influence 1 is a visible 2 cm of movement (the raw PCA deltas are tiny).
-      // mouthOpen is kept raw: its delta is the real fitted open-mouth pose, so
-      // influence 1 means fully open just like the photo.
+      // Morphs listed in rawMorphs are kept as fitted: their delta is already
+      // real geometry from a photo (mouthOpen's open pose, a smile, raised
+      // brows), so influence 1 means exactly what the photo shows. Packs
+      // without the field only keep mouthOpen raw, as before.
+      const RAW = new Set([...rawMorphs ?? [], "mouthOpen"]);
       for (let mi = 0; mi < morphs.length; mi++) {
-        if (morphNames[mi] === "mouthOpen") continue;
+        if (RAW.has(morphNames[mi]!)) continue;
         const m = morphs[mi]!;
         let max = 0;
         for (const v of m) max = Math.max(max, Math.abs(v));

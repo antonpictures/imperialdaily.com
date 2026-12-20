@@ -212,6 +212,14 @@ photo_uv = np.zeros((vertices.shape[0], 2), dtype=np.float32)
 photo_uv[:, 0] = np.clip(uv[:, 0] / width, 0.0, 1.0)
 photo_uv[:, 1] = np.clip(1.0 - uv[:, 1] / height, 0.0, 1.0)
 
+# The texture is a crop around the face, so the UVs live in that crop too:
+# saving a crop while the UVs stay full-frame is what puts a photo's eyes on
+# the mesh's forehead.
+import headpack  # noqa: E402  (same directory as this script)
+
+texture_box = headpack.square_box(uv[inside][:, 0], uv[inside][:, 1], width, height)
+photo_uv = headpack.remap_uv(photo_uv, texture_box, width, height)
+
 colors = np.empty((vertices.shape[0], 3), dtype=np.float32)
 SKIN = np.array([0.84, 0.63, 0.52], dtype=np.float32)  # out of frame / behind the camera
 colors[:] = SKIN
@@ -224,13 +232,6 @@ for region, tone in EYEBALL.items():
         colors[np.asarray(gnm_np.vertex_groups[group_names.index(region)]) > 0.5] = tone
 # Lift the sampled colours out of shadow so the skin reads, not just the lips.
 colors = np.clip(colors * 0.6 + np.array([0.84, 0.63, 0.52], dtype=np.float32) * 0.4 + 0.10, 0.0, 1.0)
-
-# The face's spot in the photo, for a portrait crop of Alice herself.
-face = uv[inside]
-face_box = tuple(int(round(x)) for x in (
-    np.percentile(face[:, 0], 2), np.percentile(face[:, 1], 2),
-    np.percentile(face[:, 0], 98), np.percentile(face[:, 1], 98),
-)) if len(face) else None
 
 # Morph deltas in the SAME posed space: apply the expression change, pose it,
 # and subtract the posed base. Linear in the vertices, so expressions stay exact.
@@ -273,17 +274,15 @@ with (OUT_DIR / f"{PREFIX}.bin").open("wb") as f:
     "morphNames": morph_names,
     "hasColors": True,
     "hasUV": True,
+    "textureBox": list(texture_box),
 }))
 
-# 6b. Alice's own portrait: the face's box in the photo, a square around it.
-if face_box:
-    from PIL import Image  # noqa: E402
-    x0, y0, x1, y1 = face_box
-    cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
-    half = int(max(x1 - x0, y1 - y0) * 0.75)
-    box = (max(0, cx - half), max(0, cy - half), min(width, cx + half), min(height, cy + half))
-    Image.fromarray(image).crop(box).resize((512, 512)).save(OUT_DIR / f"{PHOTO_PREFIX}-photo.jpg", quality=88)
-    print("portrait box", box)
+# 6b. Alice's own portrait: the texture crop around her face.
+from PIL import Image  # noqa: E402
+
+headpack.fill_background(headpack.crop(Image.fromarray(image), texture_box)).save(
+    OUT_DIR / f"{PHOTO_PREFIX}-photo.jpg", quality=92)
+print("texture box", texture_box)
 
 # 7. Write a plain OBJ (base mesh + UVs) for other 3D tools.
 with (OUT_DIR / f"{PREFIX}.obj").open("w") as f:

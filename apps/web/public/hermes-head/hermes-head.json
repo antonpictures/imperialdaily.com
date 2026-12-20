@@ -1,1 +1,1 @@
-{"vertexCount": 17821, "triangleCount": 35324, "morphNames": ["mouthOpen", "mouthWide", "mouthSpread", "smile", "blink", "browsUp", "browDown"], "hasColors": true, "hasUV": true, "hasOpenUV": true}
+{"vertexCount": 17821, "triangleCount": 35324, "morphNames": ["mouthOpen", "mouthWide", "mouthSpread", "smile", "blink", "browsUp", "browDown"], "hasColors": true, "hasUV": true, "rawMorphs": ["browsUp", "mouthOpen", "smile"], "textureBox": [0, 0, 1024, 1024], "hasOpenUV": true}

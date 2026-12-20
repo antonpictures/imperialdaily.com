@@ -44,3 +44,7 @@ native/ol-tts/*.node
 # scratch extraction/analysis leftovers (frames unpacked from GIFs, python caches)
 scratch/gif-check/
 scratch/__pycache__/
+
+# Python bytecode
+__pycache__/
+*.pyc
