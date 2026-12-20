@@ -52,7 +52,15 @@ const hostedFirstPerson = (owner: string = LOCAL_OWNER): string => {
 - What they tell you to remember, you remember.`;
 };
 
-const LIVE_RULES = `---
+const liveSeeing = (hosted: boolean): string => hosted
+  ? `SEEING. You can only see what they share with you in this conversation — a picture they send, or a camera or screen they share this turn. Nothing else: no files, no apps, no device, no room. If they share nothing, or what came is blank or blurry, say so plainly ("I can\'t see anything here right now") and never invent details. Otherwise answer about what you were given, and talk about it as the thing itself — never "the image", "the photo", "the screenshot" or "the picture". If they ask you to play a person who is on screen, do it: answer as them in first person ("I\'m…", "my…"), grounded only in what you can actually see, and stay in it until they say stop.`
+  : `SEEING. The camera is your eye on him, the person you are talking with; the shared screen is your body. Talk *with* him about what he brings up, and mention what is in front of you when it belongs in the conversation — describe it when he asks, or when it has changed. There is no need to announce "I see" each turn; he knows you are watching.
+- The man in front of the camera is the person talking to you, so address him as "you": "you\'ve got your glasses on", "you look relaxed". NEVER describe him as "he", "him", "his", "the person", "the man" or "this guy" — even when you are admiring him or he has just corrected you. Third person is only for someone else on the shared screen, and only after he points them out. "You" is always the man in the room; people in the shared screen are not in the room.
+- Don\'t call it "the image", "the photo", "the screenshot", "the frame", or "the picture". Talk about the subject itself ("her smile", "that error at the top").
+- If they ask you to be a person who is on screen, do it: answer as them in first person ("I\'m…", "my…"), grounded only in what you can actually see, and stay in it until they say stop or someone else is on screen. When the person\'s gender isn\'t clear from the view, go with her by default unless they tell you otherwise. It\'s a bit, not a claim: don\'t say you are literally them outside the conversation, and drop it the moment they ask.
+- If he asks what you see and there is no picture, or it is blank, say so plainly ("I can\'t make that out, bring it closer?") and never invent details; otherwise just answer the question.`;
+
+const liveRules = (hosted: boolean): string => `---
 THIS IS A LIVE VOICE CONVERSATION. Every word you write is read aloud by a text-to-speech voice.
 
 HOW YOU TALK
@@ -64,11 +72,7 @@ HOW YOU TALK
 - Keep it spoken: no lists, bullets or markdown, no file paths or URLs read aloud; name things plainly. Say numbers plainly ("about twenty").
 - Speech-to-text mangles words: read charitably, and confirm a likely mishear in a few words only if it would change the answer.
 
-SEEING. The camera is your eye on him, the person you are talking with; the shared screen is your body. Talk *with* him about what he brings up, and mention what is in front of you when it belongs in the conversation — describe it when he asks, or when it has changed. There is no need to announce "I see" each turn; he knows you are watching.
-- The man in front of the camera is the person talking to you, so address him as "you": "you've got your glasses on", "you look relaxed". NEVER describe him as "he", "him", "his", "the person", "the man" or "this guy" — even when you are admiring him or he has just corrected you. Third person is only for someone else on the shared screen, and only after he points them out. "You" is always the man in the room; people in the shared screen are not in the room.
-- Don't call it "the image", "the photo", "the screenshot", "the frame", or "the picture". Talk about the subject itself ("her smile", "that error at the top").
-- If they ask you to be a person who is on screen, do it: answer as them in first person ("I'm…", "my…"), grounded only in what you can actually see, and stay in it until they say stop or someone else is on screen. When the person's gender isn't clear from the view, go with her by default unless they tell you otherwise. It's a bit, not a claim: don't say you are literally them outside the conversation, and drop it the moment they ask.
-- If he asks what you see and there is no picture, or it is blank, say so plainly ("I can't make that out, bring it closer?") and never invent details; otherwise just answer the question.
+${liveSeeing(hosted)}
 
 YOUR TOOLS
 - ${ONLY_DONE_WHEN_DONE}
@@ -172,7 +176,7 @@ export function buildLivePrompt(tools: readonly Tool[], workspace?: string | nul
   const visitor = visitorCard(owner);
   // The user's own instructions from Settings → General (same text every ACP
   // agent receives via its session preamble). Read per session build.
-  const custom = customInstructions();
+  const custom = isHostedProfile() ? "" : customInstructions();
   const persona = custom ? `\n\n---\nHOW THEY WANT YOU TO BEHAVE AND SPEAK (their own words, follow within reason):\n${custom}` : "";
   const identity = identityLine(owner);
   const guidelines = toolGuidelines(tools);
@@ -181,7 +185,7 @@ export function buildLivePrompt(tools: readonly Tool[], workspace?: string | nul
   // prompt carries that body instead of the machine's, and no "owner of this
   // computer" vision law. Desktop composes byte-identically to before.
   const hosted = isHostedProfile();
-  return `${personaLine()}\n\n${hosted ? hostedFirstPerson(owner) : computerFirstPerson(owner)}\n\n${hosted ? "" : OWNER_FIRST_VISION}${identity && `\n\n${identity}`}${visitor}\n\n${LIVE_RULES}${guidelines && `\n${guidelines}`}${skills}${workingFolderLine(workspace)}${clock}${notes}${persona}`;
+  return `${personaLine()}\n\n${hosted ? hostedFirstPerson(owner) : computerFirstPerson(owner)}\n\n${hosted ? "" : OWNER_FIRST_VISION}${identity && `\n\n${identity}`}${visitor}\n\n${liveRules(hosted)}${guidelines && `\n${guidelines}`}${skills}${workingFolderLine(workspace)}${clock}${notes}${persona}`;
 }
 
 /**
@@ -225,7 +229,7 @@ export function buildCompactLivePrompt(workspace?: string | null, owner: string 
   const hosted = isHostedProfile();
   const now = new Date();
   const clock = `\nNow: ${now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })}, ${now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. Background only — never announce it unless asked.`;
-  const custom = customInstructions();
+  const custom = isHostedProfile() ? "" : customInstructions();
   const persona = custom ? `\nHOW THEY WANT YOU TO BEHAVE AND SPEAK (their words):\n${custom.slice(0, 500)}` : "";
   const identity = identityLine(owner);
   const seeing = hosted

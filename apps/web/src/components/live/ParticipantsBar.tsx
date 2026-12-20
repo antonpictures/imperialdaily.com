@@ -67,17 +67,17 @@ export function ParticipantsBar() {
 
   const chipFor = (c: BarPerson, speaking: boolean) => (
     <span className={cn(
-      "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-label",
+      "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-label",
       speaking ? "border-foreground/40 font-medium text-foreground" : "border-hairline text-muted-foreground",
     )}>
       {c.portrait && <img src={c.portrait} alt="" aria-hidden className="size-4 shrink-0 rounded-full object-cover" draggable={false} />}
-      <span aria-hidden className={cn("size-1.5 rounded-full", speaking ? "bg-foreground" : "bg-muted-foreground/40")} />
-      {nameFor(c)}
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", speaking ? "bg-foreground" : "bg-muted-foreground/40")} />
+      <span className="min-w-0 max-w-[10rem] truncate">{nameFor(c)}</span>
     </span>
   );
 
   return (
-    <div className="relative flex items-center gap-1.5" ref={ref}>
+    <div className="relative flex flex-wrap items-center gap-1.5" ref={ref}>
       {boundCard && (
         <Tooltip label={`${boundCard.desk} desk — bound coding agent, answering this call`}>
           <span>{chipFor(boundCard, activeSpeaker === boundCard.id)}</span>

@@ -388,7 +388,10 @@ export function useLiveSession(chatId: string) {
           toast("The connection dropped mid-answer. Just ask again.", "info");
         }
         set({ phase: engine.current?.currentPhase() ?? "idle", error: undefined, warming: true });
-        const st = useLiveStore.getState(); client.current?.bind(st.boundAgent, st.boundCwd, readResume(chatId) || undefined);
+        const st = useLiveStore.getState();
+        const nm = st.displayName?.trim();
+        const named = !!nm && !/^Imperial Daily #\d+$/i.test(nm);
+        client.current?.bind(st.boundAgent, st.boundCwd, readResume(chatId) || undefined, named ? nm : undefined);
         // Apply the preselected Cast line BEFORE sending the roster: otherwise
         // the server briefly treats the line's operator as a newcomer on the
         // old Alice line and arms a stale "Guest and Alice" greeting.
@@ -400,7 +403,14 @@ export function useLiveSession(chatId: string) {
         // Replay the store's truth right after bind.
         for (const a of shareReannounce(st)) client.current?.control(a);
         // Same for the cast: a fresh server session starts with the host alone.
-        client.current?.setParticipants(st.participants);
+        // Send the roster the chosen line implies (its operator leads; the old
+        // host only stays if she was re-added) — not the stale teardown default,
+        // which would make the anchor join as a "newcomer" and greet herself.
+        const lineLead = st.lines?.find((l) => l.id === st.activeLine)?.operator ?? st.activeSpeaker;
+        const roster = st.participants[0] && st.participants[0] !== lineLead
+          ? [lineLead]
+          : [lineLead, ...st.participants.filter((id) => id !== lineLead)];
+        client.current?.setParticipants(roster);
         // Warm the line lead's cloned voice while connecting, before their first sentence.
         const lead = st.lines?.find((l) => l.id === st.activeLine)?.operator ?? st.activeSpeaker;
         const leadCard = st.cast.find((c) => c.id === lead);

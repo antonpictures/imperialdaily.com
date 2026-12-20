@@ -152,6 +152,8 @@ export class LiveSession {
   // real three-way call. With a timestamp: a floor that never frees drops
   // it after two minutes instead of greeting the room out of nowhere.
   private greetNewcomer: { id: string; at: number } | null = null;
+  /** The visitor's chosen name on the website, when they renamed themselves. */
+  private visitorName: string | null = null;
   // The agent's ids for its calls to the call's own tools in a stopped turn:
   // refused should one land late, in the next turn.
   private deadHosted = new Set<string>();
@@ -444,6 +446,9 @@ export class LiveSession {
         return;
       }
       case "bind": {
+        if (typeof msg.displayName === "string" && msg.displayName.trim() && !/^Imperial Daily #\\d+$/i.test(msg.displayName.trim())) {
+          this.visitorName = msg.displayName.trim().slice(0, 60);
+        }
         if (this.identity.kind === "anon" && msg.agentId) {
           // Anonymous visitors hold no coding agents (machine access stays
           // with the owner): refuse here, where the bind would otherwise start.
@@ -1335,6 +1340,7 @@ export class LiveSession {
   /** The owner's own display name (the shared setting for the machine owner,
    *  their remembered name for anyone else); "" when they never gave one. */
   private ownerDisplayName(fallback = "Imperial Daily"): string {
+    if (this.visitorName) return cleanDisplayName(this.visitorName) || fallback;
     return this.identity.id === LOCAL_OWNER
       ? cleanDisplayName(getSetting("displayName")) || cleanDisplayName(rememberedName(LOCAL_OWNER) ?? "") || fallback
       : cleanDisplayName(rememberedName(this.identity.id) ?? "") || this.identity.name || fallback;
@@ -1377,7 +1383,10 @@ export class LiveSession {
    *  a re-add never greet. Returns whether a greeting was armed. */
   private noteNewcomer(before: Set<string>): boolean {
     const joined = this.runner.participantIds().find((id) => id !== this.runner.host() && !before.has(id));
-    if (!joined || !charactersEnabled() || this.agent) return false;
+    // The host (Alice by default, or a line lead) is the anchor of the call:
+    // she is on it from the first moment and never "joins" as a guest. Only a
+    // real cast member brought on mid-call greets the room.
+    if (!joined || joined === HOST_ID || !charactersEnabled() || this.agent) return false;
     this.greetNewcomer = { id: joined, at: Date.now() };
     return true;
   }

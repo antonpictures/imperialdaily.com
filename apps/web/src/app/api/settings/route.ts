@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 // Provider + model are chosen live in Settings; nothing hardcoded. Live effort
 // defaults to "auto" (lowest the model supports → smoothest voice).
 const DEFAULTS = { liveEffort: "auto", assistantName: DEFAULT_ASSISTANT_NAME };
-const KEYS = ["liveModel", "liveProviderId", "liveEffort", "ollamaBaseUrl", "nousBaseUrl", "agentCwd", "workspaceRoot", "customInstructions", "assistantName", "displayName", "narrateProgress", "proactivePresence", "chatHistory", "defaultAgent", "defaultAgentModel", "defaultAgentEffort", "wslDistro", "showReasoning", "clonedVoices", "hostedBrains", "siteFreeName", "providerDisplayNames", "characterVoices", "callLines", "callLine", "alwaysAllowDefault"];
+const KEYS = ["liveModel", "liveProviderId", "liveEffort", "ollamaBaseUrl", "nousBaseUrl", "agentCwd", "workspaceRoot", "customInstructions", "assistantName", "displayName", "narrateProgress", "proactivePresence", "chatHistory", "defaultAgent", "defaultAgentModel", "defaultAgentEffort", "wslDistro", "showReasoning", "siteShowReasoning", "clonedVoices", "hostedBrains", "siteFreeName", "providerDisplayNames", "characterVoices", "callLines", "callLine", "alwaysAllowDefault"];
 
 /** Alice's default working folder (~/Documents/Alice). Reported, never created
  *  here: the agent creates it on first use. `workspaceRootDefault` rides along

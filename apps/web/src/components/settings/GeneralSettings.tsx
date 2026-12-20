@@ -101,9 +101,10 @@ function ReasoningToggle() {
   const qc = useQueryClient();
   const { data: settings } = useQuery({ queryKey: ["settings"], queryFn: api.settings });
   const rec = (settings ?? {}) as Record<string, string>;
-  const on = rec.showReasoning !== undefined ? rec.showReasoning === "1" : !hosted;
+  const key = hosted ? "siteShowReasoning" : "showReasoning";
+  const on = rec[key] === "1";
   const save = useMutation({
-    mutationFn: (v: boolean) => api.updateSettings({ showReasoning: v ? "1" : "0" }),
+    mutationFn: (v: boolean) => api.updateSettings({ [key]: v ? "1" : "0" }),
     onSuccess: (st) => qc.setQueryData(["settings"], st),
     onError: () => toast("Couldn’t save that. Try again."),
   });

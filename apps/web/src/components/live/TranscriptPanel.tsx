@@ -395,7 +395,11 @@ const WorkBlock = memo(function WorkBlock({ parts, active, startedAt, endedAt }:
   // away entirely. Unset means shown everywhere else.
   const { data: settingsData } = useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 60_000 });
   const rec = (settingsData ?? {}) as Record<string, string>;
-  const showReasoning = rec.showReasoning !== undefined ? rec.showReasoning === "1" : !isHosted();
+  // The website never uses the owner's app setting (that is his own desktop
+  // choice). It has its own, default off: visitors get what she said.
+  const showReasoning = isHosted()
+    ? rec.siteShowReasoning === "1"
+    : (rec.showReasoning !== undefined ? rec.showReasoning === "1" : true);
   const shown = showReasoning ? parts : parts.filter((p) => p.kind !== "reasoning");
   const [open, setOpen] = useState(false);
   // A pending permission targeting one of these calls must stay visible even
