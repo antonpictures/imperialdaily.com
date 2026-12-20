@@ -61,9 +61,34 @@ ffmpeg -i "Alice Video.gif" -vf fps=25 -pix_fmt yuv420p alice-source.mp4
 .venv/bin/python tools/alice-head/export_video_track.py alice-source.mp4 alice-head-track.json 25
 ```
 
-Radius's pack is built the same way from `ai faces/4 Radius/Radius --2.png`
-(closed mouth, frame 1) and `Radius --3.png` (open smile, frame 2), with no
-track: his mouth follows the live voice level and mood. Jeff's Inception
+Radius's current pack is rebuilt the same way from five stills of an
+iPhone capture session (see `ai faces/4 Radius/cap-2026-12-20/`): a relaxed
+closed mouth as the base, "ah" open, a closed-lip smile, raised brows and
+closed eyes:
+
+```sh
+# fits saved under tools/alice-head/radius/
+.venv/bin/python tools/alice-head/build_head.py \
+  --base tools/alice-head/radius/base-fit.npz \
+  --base-photo "ai faces/4 Radius/cap-2026-12-20/neutral.png" \
+  --morph mouthOpen:tools/alice-head/radius/open-fit.npz:lower \
+  --open-photo "ai faces/4 Radius/cap-2026-12-20/open.png" \
+  --morph smile:tools/alice-head/radius/smile-fit.npz:lower:0.6 \
+  --morph browsUp:tools/alice-head/radius/browsup-fit.npz:upper \
+  --morph blink:tools/alice-head/radius/eyesclosed-fit.npz:upper \
+  --colored-backdrop \
+  --out apps/web/public/radius-head --prefix radius-head
+```
+
+`--colored-backdrop` keys out a plain warm wall (the home selfie has no
+studio white); skin is far more saturated, so the wall alone is filled from
+the nearest skin/hair/shirt colour. The HEIC originals were rotated and
+scaled to 1200x1600 PNG with ffmpeg (`sips` renders these dark). His
+`mouthOpen` is the real 23 mm open pose from the neutral camera, masked below
+the eye line, so the jaw, lips and teeth move without lifting the cheeks.
+Before this rebuild his pack paired a 512 crop with full-frame UVs from
+`Radius --2.png` / `Radius --3.png` (the old laughing GIF frames), with no
+`rawMorphs` and a 6 mm mouthOpen. Jeff's Inception
 (`provider-inception` in `OpenLiveOrb.tsx`, slug `inception`) likewise from
 `inception-1.png` and `inception-2.png`. Codex Altman Free (`codex`, slug
 `codex`) from `codex-1.jpeg` (closed) and `codex-3.jpeg` (open smile). The
@@ -99,6 +124,12 @@ done
 features it came from and does not jump when the mouth opens. A morph whose
 delta is real photo geometry is listed in the pack's `rawMorphs` and is not
 rescaled by the viewer.
+
+`fit_params.py` resolves the fitted parameters itself instead of importing the
+solver's Mitsuba mesh visualiser, so fitting never loads Dr.Jit (whose Metal
+init aborts on some Apple GPUs with "could not create pipeline state
+compress_scatter"). The fits are slow — roughly ten minutes per still on CPU;
+the five Radius fits can run in parallel.
 
 The `*-fit.npz` files and `alice-head-fit-raw.npz` are the raw fits: tweaks to
 the morphs, UVs or track can be recomputed from them without re-running the

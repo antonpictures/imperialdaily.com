@@ -70,8 +70,61 @@ def fill_background(img: Image.Image, white: int = 232, chroma: int = 14) -> Ima
     if border.size == 0:
         return img
     bg = np.isin(lab, border)
-    dist, (iy, ix) = ndimage.distance_transform_edt(bg, return_indices=True)
-    filled = a[iy, ix]
-    w = np.clip(dist / 2.5, 0.0, 1.0)[..., None]
-    out = a * (1.0 - w) + filled * w
+    return _fill_from(img, a, bg)
+
+
+def fill_colored_background(img: Image.Image) -> Image.Image:
+    """Replace a plain warm wall behind a selfie with the colour just inside the
+    silhouette.
+
+    A home capture has no studio white to key out: the wall is smooth beige
+    (green and blue only a little below red) and the mesh's silhouette samples
+    it around the hair, cheeks and collar, drawing a light halo. Skin is far
+    more saturated, so the wall alone is keyed by its colour and painted over
+    with the nearest non-wall pixel; specify it with `--colored-backdrop`.
+    """
+    a = np.asarray(img.convert("RGB")).astype(np.float32)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    mn = a.min(axis=2)
+    mx = a.max(axis=2)
+    wall = ((mn > 120) & ((mx - mn) < 62) & ((r - g) > -2) & ((r - g) < 26)
+            & ((g - b) > 6) & ((g - b) < 40))
+    if not wall.any() or wall.all():
+        return img
+    from scipy import ndimage
+    # Only real backdrop: the wall touches the frame or is a large pocket
+    # behind the head; the shirt's light plaid squares are small and stay.
+    lab, n = ndimage.label(wall)
+    if n:
+        sizes = np.bincount(lab.ravel())
+        border = np.zeros(n + 1, dtype=bool)
+        border[1:] = sizes[1:] > 0.004 * wall.size
+        for edge in (lab[0], lab[-1], lab[:, 0], lab[:, -1]):
+            border[np.unique(edge)] = True
+        border[0] = False
+        wall = border[lab]
+    # Grow a short way into the wall's pinkish/shadowed rim, which misses the
+    # keying test, but never into bright skin highlights far from the wall.
+    loose = ((mn > 110) & ((mx - mn) < 62) & ((r - g) > -2) & ((r - g) < 26)
+             & ((g - b) > -12) & ((g - b) < 40))
+    wall |= loose & ndimage.binary_dilation(wall, iterations=14)
+    return _fill_from(img, a, wall)
+
+
+def _fill_from(img: Image.Image, a: np.ndarray, bg: np.ndarray) -> Image.Image:
+    try:
+        from scipy import ndimage
+    except ImportError:
+        return img
+    # Close pin-holes in the keyed backdrop. Everything that is not a few
+    # pixels inside the subject is filled: the wall's own colour gradient
+    # (which just fails the keying test) must not become the "foreground".
+    bg = ndimage.binary_closing(bg, structure=np.ones((5, 5), dtype=bool))
+    deep = ndimage.binary_erosion(~bg, iterations=3)
+    hole = ~deep
+    if not deep.any() or not hole.any():
+        return img
+    _, (iy, ix) = ndimage.distance_transform_edt(~deep, return_indices=True)
+    out = a.copy()
+    out[hole] = a[iy[hole], ix[hole]]
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))

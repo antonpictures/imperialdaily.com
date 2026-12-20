@@ -55,6 +55,8 @@ ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDe
 ap.add_argument("--base", required=True, help="fit of the neutral, closed-mouth photo")
 ap.add_argument("--base-photo", required=True)
 ap.add_argument("--open-photo", help="open-mouth photo, saved as the speech texture")
+ap.add_argument("--colored-backdrop", action="store_true",
+                help="also key out a plain warm wall backdrop (no studio white)")
 ap.add_argument("--morph", action="append", default=[], metavar="NAME:FIT[:REGION[:SCALE]]")
 ap.add_argument("--out", required=True)
 ap.add_argument("--prefix", required=True)
@@ -207,7 +209,13 @@ box = headpack.square_box(uv[inside][:, 0], uv[inside][:, 1], width, height)
 photo_uv = headpack.remap_uv(photo_uv, box, width, height)
 print("texture box", box)
 
-base_img = headpack.fill_background(headpack.crop(Image.open(args.base_photo), box))
+def clean_photo(path: str) -> Image.Image:
+    im = headpack.crop(Image.open(path), box)
+    im = headpack.fill_background(im)
+    return headpack.fill_colored_background(im) if args.colored_backdrop else im
+
+
+base_img = clean_photo(args.base_photo)
 base_img.save(OUT / f"{PHOTO_PREFIX}-photo.jpg", quality=92)
 
 raw_morphs = sorted({s.split(":")[0] for s in args.morph})
@@ -234,7 +242,7 @@ if args.open_photo and open_delta is not None:
     uv_open = headpack.remap_uv(uv_open, box, width, height).astype(np.float32)
     # Only the lower face comes from the open photo: her eyes stay the base
     # photo's - a laughing open shot would otherwise swap the eyes too.
-    open_img = headpack.fill_background(headpack.crop(Image.open(args.open_photo), box))
+    open_img = clean_photo(args.open_photo)
     by = box[1]
     eye_px = (np.append(eye_world, 1.0) @ w2c[:3, :].T)[:3] @ k3.T
     eye_y = eye_px[1] / max(abs(eye_px[2]), 1e-6) - by

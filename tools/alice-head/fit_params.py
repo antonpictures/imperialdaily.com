@@ -29,7 +29,7 @@ from gnm.prediction.fitter.processors import pnp_initializer  # noqa: E402
 from gnm.prediction.fitter.scenarios import collection_builder  # noqa: E402
 from gnm.prediction.fitter.scenarios import presets as presets_mod  # noqa: E402
 from gnm.prediction.fitter.scenarios import scenario  # noqa: E402
-from gnm.prediction.fitter.visualization import gnm_mesh  # noqa: E402
+from gnm.prediction.fitter.visualization import base as visualization_base  # noqa: E402
 from gnm.prediction.models import catalog  # noqa: E402
 from gnm.prediction.predictors import landmarks, gmr  # noqa: E402
 from gnm.prediction.predictors.detectors import iterative_detector  # noqa: E402
@@ -74,7 +74,35 @@ def _key(name):
                        payload_type=parameter_container.Parameter, optional=True)
 
 
-gnm_parameters = gnm_mesh._resolve_gnm_parameters(
+def _resolve_gnm_parameters(parameters, gnm_np, identity_key, expression_key, rotations_key, translation_key):
+    """Individual GNM parameter keys -> a GNMParameters container.
+
+    Same as the solver's mesh visualiser helper, without importing that
+    module: it pulls in Mitsuba/Dr.Jit, whose Metal init aborts on some
+    Apple GPUs and has nothing to do with fitting.
+    """
+    import jax.numpy as jnp
+    from gnm.prediction.fitter import pending
+
+    def take(key, dims, semantic_rank):
+        if key is None:
+            return parameter_container.Parameter.create(
+                jnp.zeros(dims, dtype=jnp.float32),
+                sharing=parameter_container.ParameterSharing.GLOBAL,
+                semantic_rank=semantic_rank,
+            )
+        subpath = visualization_base.validate_key_root(key, "parameters")
+        return pending.require(parameters.get_by_path(subpath), str(key), parameter_container.Parameter)
+
+    return parameters_module.GNMParameters.create(
+        identity=take(identity_key, (1, 1, 1, gnm_np.identity_dim), 1),
+        expression=take(expression_key, (1, 1, 1, gnm_np.expression_dim), 1),
+        rotations=take(rotations_key, (1, 1, 1, gnm_np.num_joints, 3), 2),
+        translation=take(translation_key, (1, 1, 1, 3), 1),
+    )
+
+
+gnm_parameters = _resolve_gnm_parameters(
     parameters=fitted_parameters, gnm_np=gnm_np,
     identity_key=_key("identity"), expression_key=_key("expression"),
     rotations_key=_key("rotations"), translation_key=_key("translation"))
@@ -87,7 +115,7 @@ from gnm.prediction.fitter import camera as camera_module, pending  # noqa: E402
 
 cam_key = routing.Key("parameters.camera", access=routing.Access.READ, payload_type=camera_module.Camera, optional=True)
 cam = pending.require(
-    fitted_parameters.get_by_path(gnm_mesh.base.validate_key_root(cam_key, "parameters")),
+    fitted_parameters.get_by_path(visualization_base.validate_key_root(cam_key, "parameters")),
     str(cam_key), camera_module.Camera)
 world_to_camera, camera_matrix = cam.get_opencv_matrices()
 w2c = np.asarray(world_to_camera)
