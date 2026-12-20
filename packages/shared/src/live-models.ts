@@ -51,6 +51,10 @@ export const LIVE_MODEL_RECS: Record<string, LiveModelRec[]> = {
   nous: [
     { model: "upstage/solar-mini-4-5:free", label: "Solar Mini 4.5 Free", note: "Nous Portal free tier — Hermes' own default model", vision: false, default: true },
   ],
+  pups: [
+    { model: "pack-of-pups", label: "Pack of Pups", note: "local 35B ternary MoE, thinking + tools, text only", vision: false, default: true },
+    { model: "pack-of-pups-uncensored", label: "Pack of Pups Uncensored", note: "the uncensored local 35B ternary MoE, text only", vision: false },
+  ],
 };
 
 /** Recommended live models for a provider (empty if none curated). */
@@ -104,9 +108,15 @@ export function isFreeModel(providerId: string, model: string): boolean {
   return !list || list.includes(model);
 }
 
+/** Ollama and Hugging Face name a pulled model by where it came from
+ *  ("hf.co/netprojects/Nemotron-Labs-...-GGUF:Q4_K_M"). The hosting prefix is
+ *  noise in a picker; the model's own name stays. The id sent to the server is
+ *  never touched - this is the label only. */
+const HOSTING_PREFIX = /^(?:https?:\/\/)?(?:hf\.co|huggingface\.co)\/[^/]+\//i;
+
 /** The name to show for a model id, in our words when we have one. */
 export function modelLabel(model: string, fallback: string): string {
-  return MODEL_LABELS[model] ?? fallback;
+  return MODEL_LABELS[model] ?? fallback.replace(HOSTING_PREFIX, "");
 }
 
 /** Best-effort hint of whether a model takes image input — used only for the

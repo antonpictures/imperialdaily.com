@@ -31,6 +31,14 @@ test("every other provider is unrestricted, so nothing else changed", () => {
   expect(modelLabel("qwen3.5:0.8b", "Qwen 3.5")).toBe("Qwen 3.5");
 });
 
+test("a pulled Hugging Face model shows its own name, not the hosting prefix", () => {
+  const id = "hf.co/netprojects/Nemotron-Labs-Cascade-3-30B-A3B-GGUF:LayerFit-IQ4_NL";
+  expect(modelLabel(id, id)).toBe("Nemotron-Labs-Cascade-3-30B-A3B-GGUF:LayerFit-IQ4_NL");
+  expect(modelLabel("x", "huggingface.co/someone/Qwen3-8B:Q4")).toBe("Qwen3-8B:Q4");
+  // A name that only looks similar is left alone.
+  expect(modelLabel("x", "hf.co")).toBe("hf.co");
+});
+
 test("OpenRouter's free rows are a suffix rule, so the catalog can change under it", () => {
   expect(FREE_SUFFIX.openrouter).toBe(":free");
   for (const id of [
