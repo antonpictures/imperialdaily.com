@@ -234,15 +234,15 @@ def card_image(kind: str, lines: list[str], sub: str | None, w: int, h: int):
         d = ImageDraw.Draw(img)
         draw_centered(d, wrapped, font, W, y, (255, 255, 255, 255), shadow=(4 * S, 4 * S, (0, 0, 0, 220)))
     elif kind == "cast":
-        font = load_font(int(H * 0.075), "black")
-        sfont = load_font(int(H * 0.028), "bold")
-        y0 = int(H * 0.18)
+        font = load_font(int(H * 0.068), "black")
+        sfont = load_font(int(H * 0.026), "bold")
+        y0 = int(H * 0.16)
         for i, name in enumerate(lines):
-            y = y0 + i * int(H * 0.085)
+            y = y0 + i * int(H * 0.079)
             d.text((int(W * 0.1), y), f"{i + 1:02d}", font=sfont, fill=(120, 200, 255, 255))
-            d.text((int(W * 0.16), y - int(H * 0.008)), name.upper(), font=font, fill=(255, 255, 255, 255))
+            d.text((int(W * 0.16), y - int(H * 0.006)), name.upper(), font=font, fill=(255, 255, 255, 255))
         if sub:
-            d.text((int(W * 0.1), H - int(H * 0.14)), sub.upper(), font=sfont, fill=(170, 170, 180, 255))
+            d.text((int(W * 0.1), H - int(H * 0.09)), sub.upper(), font=sfont, fill=(170, 170, 180, 255))
     elif kind == "end":
         font = load_font(int(H * 0.115), "black")
         sfont = load_font(int(H * 0.034), "bold")
@@ -509,7 +509,7 @@ def build_audio(plan: dict, duration: float, out_wav: str, work: str) -> str | N
     write_wav(out_wav, mix.astype(np.float32))
     return out_wav
 
-def normalize_audio(src: str, dst: str, target_lufs: float = -14.0, tp: float = -1.0) -> str:
+def normalize_audio(src: str, dst: str, target_lufs: float = -14.0, tp: float = -2.5) -> str:
     """Two-pass loudnorm so the mix lands at a measured loudness, not a guess."""
     p = run(["ffmpeg", "-hide_banner", "-i", src, "-af",
              f"loudnorm=I={target_lufs}:TP={tp}:LRA=11:print_format=json", "-f", "null", "-"])
@@ -654,7 +654,7 @@ def render_plan(plan: dict, out_dir: str, fast: bool = False, preview: bool = Fa
         if norm:
             # loudnorm guarantees -1 dBTP in the WAV; the AAC encode can still
             # overshoot, so a limiter holds the delivered file under full scale.
-            chain.append(f"[{len(overlays) + 1}:a]alimiter=limit=0.89:level=false[aout]")
+            chain.append(f"[{len(overlays) + 1}:a]alimiter=limit=0.75:level=false[aout]")
         cmd += ["-filter_complex", ";".join(chain), "-map", "[vout]"]
         if norm:
             cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"]
@@ -811,12 +811,11 @@ def build_auto_plan(folder: str, brief: str, style: str = "trailer", duration: f
     pool.sort(key=lambda x: x["energy"], reverse=True)
     rng.shuffle(pool[: max(12, len(pool) // 2)])
     # timeline budget
-    hook = min(6.0, duration * 0.1)
+    hook = min(3.5, duration * 0.1)
     end_dur = min(7.0, duration * 0.12)
     body = duration - hook - end_dur
-    beat = 60.0 / 96
-    segments = [{"kind": "black", "dur": hook, "at": 0}]
-    cards = [{"at": 0.4, "dur": hook - 0.6, "lines": [TRAILER_HOOKS[0]], "style": "hook"}]
+    segments = [{"kind": "card", "style": "hook", "lines": [TRAILER_HOOKS[0]], "dur": hook, "at": 0}]
+    cards: list[dict] = []
     at = hook
     i = 0
     while at < hook + body - 0.2 and i < len(pool):
@@ -835,12 +834,14 @@ def build_auto_plan(folder: str, brief: str, style: str = "trailer", duration: f
     if at < end_at:
         segments.append({"kind": "black", "dur": end_at - at, "at": at})
     lines = [title or (brief.strip().split(".")[0][:48].upper() or "IMPERIAL DAILY")]
+    # The end card is a segment, not a plan field: only segments render.
+    segments.append({"kind": "card", "style": "end", "lines": lines,
+                     "sub": brief.strip()[:90], "dur": duration - end_at, "at": end_at})
     plan = {
         "version": 1, "name": title or "auto-edit", "style": style, "aspect": aspect,
         "width": w, "height": h, "fps": fps, "duration": duration, "source": os.path.abspath(folder),
         "music": {"mode": "file", "path": music} if music else {"mode": "score", "bpm": 96},
         "segments": segments, "cards": cards,
-        "endcard": {"at": end_at, "dur": duration - end_at, "lines": lines, "sub": brief.strip()[:90]},
     }
     if cast:
         plan["cards"].append({"at": hook + 0.4, "dur": 3.0, "style": "cast", "over": True,
