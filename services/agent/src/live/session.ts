@@ -259,6 +259,9 @@ export class LiveSession {
       ...(wholeComputer ? { fence: () => "/" } : {}),
       emit: (e) => this.toolEmit(e),
       elicit: (req) => this.askElicitation(req),
+      // The brain answering this turn, for tools that run their own model work
+      // (the web worker behind `delegate`) instead of the settings default.
+      brain: () => this.runner.currentBrain(),
       // The call's roster, where the bring_character tool invites the cast.
       // set() keeps the turn loop as the single source of truth and pushes
       // the new roster to the app, so her word and the chips agree at once.

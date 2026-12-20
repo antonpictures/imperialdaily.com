@@ -35,6 +35,11 @@ it("says a face on the screen is not the person in the room", () => {
   expect(computerFirstPerson()).toContain("People on the screen are not in the room");
 });
 
+it("says a transcript on the shared screen is this call itself, not another person", () => {
+  expect(buildCompactLivePrompt()).toContain("A transcript or this app on the screen is this call, not other people");
+  expect(buildLivePrompt([])).toContain('A chat or transcript on the shared screen is this call itself: he is still "you"');
+});
+
 it("names the person talking, not the owner of the computer", () => {
   expect(OWNER_FIRST_VISION).toMatch(/\bThe human in view is the person talking to you\b/);
   expect(OWNER_FIRST_VISION).not.toMatch(/\b(?:owner|the user|the operator)\b/i);
@@ -42,7 +47,8 @@ it("names the person talking, not the owner of the computer", () => {
 
 it("uses his own name once it is known", async () => {
   await addNote("My name is George.");
-  expect(identityLine()).toContain("George is the person talking to you.");
+  expect(identityLine()).toContain('You are talking with George: say "you"');
+  expect(identityLine()).toContain('never "George" in the third person');
   expect(computerFirstPerson()).toContain("George is the person talking to you");
   // The name rides the whole prompt, and the synonyms stay out of it.
   const said = buildLivePrompt([]);

@@ -3,6 +3,7 @@ import type { DevicePort } from "./device.js";
 import type { ComputerPort } from "../computer/helper.js";
 import type { ElicitationAnswer, ElicitationAsk } from "../agents/index.js";
 import type { ToolGroupId } from "./groups.js";
+import type { ResolvedLive } from "../providers.js";
 
 // One tool shape for every surface. Chat's loop, Flow's loop and the MCP server
 // a coding agent reaches all run the same `Tool` through the same dispatch.
@@ -152,6 +153,11 @@ export interface Session {
    *  audio (another voice / background, not the owner). Tools that write down
    *  what the user said (notably `remember`) refuse pasted/overheard turns. */
   provenance?: "spoken" | "typed" | "pasted" | "overheard";
+  /** The brain answering this turn, when the session runs one: a tool doing its
+   *  own model work (the web worker behind `delegate`) uses it instead of the
+   *  configured default, so a call's line really serves the whole call.
+   *  Omitted where nothing can say, and then the tool falls back. */
+  brain?: () => ResolvedLive | null;
 }
 
 export interface ToolCtx extends Session {

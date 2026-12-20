@@ -135,7 +135,7 @@ export const REMINDER_TOOLS = reminderTools(reminders);
  * on ordinary turns it is one more instruction for a small model to parrot
  * back ("Understood, I won't mention the time…"), which then loops. */
 export const mentionsTime = (text: string): boolean =>
-  /\b\d{1,2}:\d{2}\b|\b\d+\s*(?:am|pm)\b|\b(?:at|before|after|around|by)\s+\d\b|\bin\s+(?:an?\s+)?(?:hour|minute|second)s?\b|\bin\s+\d+\b|\b(?:hour|minute|second)s?\b|\b(?:today|tonight|tomorrow|yesterday|morning|afternoon|evening|noon|midnight|weekend|weekday|week|month|year)s?\b|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(?:remind|timer|schedule|alarm|wake)\b|\bwhen\b/i.test(text);
+  /\b\d{1,2}:\d{2}\b|\b\d+\s*(?:am|pm)\b|\b(?:at|before|after|around|by)\s+\d\b|\bin\s+(?:an?\s+)?(?:hour|minute|second)s?\b|\bin\s+\d+\b|\b(?:hour|minute|second)s?\b|\b(?:today|tonight|tomorrow|yesterday|morning|afternoon|evening|noon|midnight|weekend|weekday|week|month|year)s?\b|\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(?:remind|timer|schedule|alarm|wake)\b|\bwhen\b|\b(?:what|current)\s+time\b|\btime\s+is\s+it\b|\bwhat(?:'s| is)?\s+(?:the\s+)?(?:time|date|day)\b|\bwhat\s+day\s+is\s+it\b|\bdate\s+is\s+it\b|\btoday'?s?\s+date\b/i.test(text);
 
 export const clockNote = (tools: readonly Tool[], now = Date.now()): string =>
-  tools.some((t) => t.group === "reminders") ? `${nowLine(now, localZone())} Use it only to work out times they mention ("at 6pm"). Never read it out unless they ask for it.` : "";
+  tools.some((t) => t.group === "reminders") ? `${nowLine(now, localZone())} Use it to work out times they mention ("at 6pm"), and if they ask what time or date it is, answer from it directly. Never read it out otherwise.` : "";

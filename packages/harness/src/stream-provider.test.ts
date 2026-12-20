@@ -19,16 +19,37 @@ const toolsSent = (fetch: ReturnType<typeof vi.fn>) =>
   fetch.mock.calls.map((c) => (JSON.parse(String(c[1].body)) as { tools?: unknown[] }).tools?.length ?? 0)
 
 describe("streamProvider without tools", () => {
-  it("retries a 400 once without tools, then skips tools for that model", async () => {
+  it("retries a 400 once without tools, then skips tools for that model for a while", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const fetch = vi.fn().mockResolvedValueOnce(refuse()).mockImplementation(async () => ok())
     vi.stubGlobal("fetch", fetch)
     const p = provider("retry-a", "openai-chat")
     expect(await run(p, req("m"))).toContain("text")
     expect(toolsSent(fetch)).toEqual([1, 0])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("retry-a/m"))
     await run(p, req("m"))
     expect(toolsSent(fetch)).toEqual([1, 0, 0])
     await run(p, req("other"))
     expect(toolsSent(fetch)).toEqual([1, 0, 0, 1])
+    warn.mockRestore()
+  })
+
+  it("tries tools again once the skip has passed, never for good", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const fetch = vi.fn().mockResolvedValueOnce(refuse()).mockImplementation(async () => ok())
+      vi.stubGlobal("fetch", fetch)
+      const p = provider("retry-expire", "openai-chat")
+      await run(p, req("m"))
+      expect(toolsSent(fetch)).toEqual([1, 0])
+      vi.advanceTimersByTime(11 * 60_000)
+      await run(p, req("m"))
+      expect(toolsSent(fetch)).toEqual([1, 0, 1])
+    } finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
   })
 
   it("retries only once: a second 400 is the error", async () => {

@@ -75,7 +75,7 @@ const delegate: Tool<{ task: string }, null> = {
   async execute(args, ctx) {
     const task = String(args.task ?? "").trim();
     if (!task) return text("No task given.");
-    return text((await runWorker(task, ctx.emit ?? (() => {}), ctx.signal)) || "(no findings)");
+    return text((await runWorker(task, ctx.emit ?? (() => {}), ctx.signal, ctx.brain?.() ?? null)) || "(no findings)");
   },
 };
 

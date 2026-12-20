@@ -10,8 +10,11 @@ export * from "./catalog"
 export * from "./models"
 export * from "./registry"
 
-/** Models that refused a request carrying tools and answered the same one without, so later turns skip tools. */
-const noTools = new Set<string>()
+/** Models that refused a request carrying tools and answered the same one without, and when to try tools on them again.
+ *  Timed, never permanent: a single 400 (a cold proxy, a hiccup upstream) must not blind a model for the life of the process.
+ *  While it holds, the request goes out without tools at once instead of paying the refusal every turn. */
+const noTools = new Map<string, number>()
+const NO_TOOLS_MS = 10 * 60_000
 
 /** A 400 that tools may have caused. A context overflow or a missing model would pass or fail without tools for other reasons. */
 const refusedAsBadRequest = (e: unknown) =>
@@ -31,7 +34,8 @@ export function streamProvider(
 }
 
 /** A server that cannot take tools (an Ollama model without them answers 400) still answers the turn: the
- *  request is retried once without them, before anything has streamed, and the model is remembered for the session. */
+ *  request is retried once without them, before anything has streamed, and the model is skipped for tools
+ *  for a while (see noTools) so the refusal is not paid every turn. */
 async function* streamOpenAICompatible(
   provider: ProviderInfo,
   apiKey: string | undefined,
@@ -52,6 +56,8 @@ async function* streamOpenAICompatible(
       : streamOpenAIResponses({ baseURL: provider.baseURL, apiKey, req: r, signal, ...(keepAlive ? { keepAlive } : {}) })
   const key = `${provider.baseURL}|${req.model}`
   const bare: ChatRequest = { ...req, tools: [], toolChoice: undefined }
+  const skipUntil = noTools.get(key) ?? 0
+  if (skipUntil && skipUntil <= Date.now()) noTools.delete(key)
   if (!req.tools.length || noTools.has(key)) return yield* stream(bare)
   let started = false
   try {
@@ -61,8 +67,13 @@ async function* streamOpenAICompatible(
     }
   } catch (e) {
     if (started || !refusedAsBadRequest(e)) throw e
+    // Say it, never swallow it: a 400 that tools caused used to vanish into the
+    // fallback, so a model that lost tools for the rest of the process looked
+    // like a character that simply could not look anything up.
+    const why = (e as Error).message.replace(/\s+/g, " ").slice(0, 160)
+    console.warn(`[harness] ${provider.id}/${req.model} refused a request with ${req.tools.length} tool(s) (${why}); answering without tools, tools skipped there for ${NO_TOOLS_MS / 60_000} min`)
     yield* stream(bare)
-    noTools.add(key)
+    noTools.set(key, Date.now() + NO_TOOLS_MS)
   }
 }
 

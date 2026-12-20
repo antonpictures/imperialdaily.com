@@ -6,7 +6,7 @@ import type { Emit } from "../capabilities/types.js";
 import { collectTurn, safeParseArgs } from "../turn.js";
 import { HOSTED_WORKER_PROMPT, WORKER_PROMPT } from "../prompt.js";
 import { isHostedProfile } from "../capabilities/groups.js";
-import { resolveLive } from "../providers.js";
+import { resolveLive, type ResolvedLive } from "../providers.js";
 
 // Only narrate once a step is ACTUALLY slow — under this it lands with the answer
 // and a spoken bridge would just be chatter.
@@ -39,9 +39,12 @@ const WORKER_MAX_STEPS = 5;
 
 /** Run a delegated task on a fresh subagent that owns the web tools. Its TOOL
  *  activity streams to `emit` (so the UI shows it working); its text is NEVER
- *  spoken — only the final findings string is returned for the main agent to say. */
-export async function runWorker(task: string, emit: Emit, signal: AbortSignal): Promise<string> {
-  const { provider, model, apiKey } = resolveLive();
+ *  spoken — only the final findings string is returned for the main agent to say.
+ *  `brain` is the model answering this turn: the worker runs the lookup on it
+ *  (same line, same key) instead of the configured default, which on the hosted
+ *  site is the owner's local model, not the one the visitor is talking to. */
+export async function runWorker(task: string, emit: Emit, signal: AbortSignal, brain?: ResolvedLive | null): Promise<string> {
+  const { provider, model, apiKey } = brain ?? resolveLive();
   if (!model || (!apiKey && !provider.keyless)) return "(no model configured for the lookup)";
 
   const tools = new ToolSet(WORKER_TOOLS);

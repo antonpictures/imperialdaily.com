@@ -138,7 +138,7 @@ test("the same camera frame is sent again on an unrelated question, marked as al
   const runner = new LiveTurnRunner(look, {}, { approve: allowAll });
   await runner.runTurn("can you see me?", frame, () => {}, new AbortController().signal);
   expect(asked[0]!.messages.some((m) => m.images?.some((i) => i.data === "aGVsbG8="))).toBe(true);
-  expect(asked[0]!.messages.some((m) => m.text?.includes("[Live camera attached, labelled in order.]"))).toBe(true);
+  expect(asked[0]!.messages.some((m) => m.text?.includes("[One live picture attached: picture 1 is the live webcam"))).toBe(true);
   const mark = asked.length;
   await runner.runTurn("what is two plus two?", frame, () => {}, new AbortController().signal);
   const second = asked.slice(mark).find((r) => r.messages.some((m) => m.text?.includes("two plus two")))!;
@@ -161,7 +161,7 @@ test("turn notes stay factual: no stage directions about how to talk", async () 
   };
   await runner.runTurn("I love her face", frame, () => {}, new AbortController().signal);
   const reacted = currentOf("I love her face");
-  expect(reacted).toContain("[Live camera attached, labelled in order.]");
+  expect(reacted).toContain("[One live picture attached: picture 1 is the live webcam");
   expect(reacted).toContain("[Same live view as the last turn.]");
   expect(reacted).not.toContain("Continue the conversation");
   expect(reacted).not.toContain("Never open with");
@@ -389,8 +389,9 @@ test("a shared screen never enters the stored turns: each request repeats the la
     expect(JSON.stringify(kept(r))).not.toMatch(/SCR\d/);
   });
   // As the last request had them: the history cap cuts the first turn after it.
-  expect(kept(asked.at(-1)!).filter((m) => m.role === "user").map((m) => (m as { text: string }).text)).toEqual(
-    [1, 2, 3].map((n) => `turn ${n}\n\n[The person talking to you is George.]\n\n[Live screen attached, labelled in order.]`),
+  // The clock stamp is per turn, so it is stripped before the comparison.
+  expect(kept(asked.at(-1)!).filter((m) => m.role === "user").map((m) => (m as { text: string }).text.replace(/\n\n\[Now: [^\]]*\]/, ""))).toEqual(
+    [1, 2, 3].map((n) => `turn ${n}\n\n[The person talking to you is George.]\n\n[One live picture attached: picture 1 is the shared screen (their computer display).]`),
   );
 });
 
@@ -461,6 +462,25 @@ test("every live source goes to the model, camera first, whatever the turn says"
   expect(viewSources([cam])).toEqual(["camera"]);
   expect(viewSources([scr])).toEqual(["screen"]);
   expect(viewSources([])).toEqual([]);
+});
+
+test("a statement about the live webcam still attaches the camera frame", async () => {
+  const cam = { data: "CAM", mime: "image/jpeg", source: "camera" as const };
+  for (const text of ["I'm gonna see me.", "Yeah, but I should have my webcam.", "That is not true. The camera is turned on and she's not the word of it."]) {
+    asked.length = 0;
+    final = "speak";
+    const runner = new LiveTurnRunner(look, {}, { approve: allowAll });
+    await runner.runTurn(text, [cam], () => {}, new AbortController().signal);
+    const images = asked[0]!.messages.flatMap((m) => ("images" in m && Array.isArray(m.images) ? m.images : []));
+    const note = asked[0]!.messages.flatMap((m) => ("text" in m && typeof m.text === "string" ? [m.text] : [])).join("\n");
+    expect(images.length, text).toBe(1);
+    expect(note, text).toContain("[One live picture attached: picture 1 is the live webcam");
+    expect(note, text).not.toContain("Nothing visual is being sent this turn");
+  }
+  expect(ideaTalk("Yeah, but I should have my webcam.")).toBe(false);
+  expect(ideaTalk("I should share my screen")).toBe(false);
+  expect(ideaTalk("what if you could see my heartbeat")).toBe(true);
+  expect(ideaTalk("maybe someday the camera reads my pulse")).toBe(true);
 });
 
 test("a question that names one source sends one picture: screen words the screen, self words the camera", () => {
@@ -576,7 +596,7 @@ test("the request carries every live frame, webcam first and labelled, whatever 
   expect(images.map((i) => i.data)).toEqual(["Y2FtZXJh", "c2NyZWVu"]); // both sources, nothing hidden, canonical order
   expect(images.map((i) => i.label)).toEqual([CAMERA_FRAME_LABEL, SCREEN_FRAME_LABEL]);
   const note = req.messages.flatMap((m) => ("text" in m && typeof m.text === "string" ? [m.text] : [])).join("\n");
-  expect(note).toContain("[Live camera and screen attached, labelled in order.]"); // factual context, no stage directions
+  expect(note).toContain("[2 live pictures attached: picture 1 is the live webcam"); // factual context, no stage directions
   expect(note).not.toContain("Never mix the two up");
 });
 
@@ -697,14 +717,14 @@ test("a source the turn asks about but that is not shared is named, so the model
   await new LiveTurnRunner(look, {}, { approve: allowAll }).runTurn("what's on my screen?", [cam, scr], () => {}, new AbortController().signal);
   const note = noteOf(asked[0]!);
   expect(note).not.toContain("is not shared right now");
-  expect(note).toContain("[Live screen attached, labelled in order.]");
+  expect(note).toContain("[One live picture attached: picture 1 is the shared screen");
   expect(note).not.toContain("Live camera and screen");
   const sentLabels = asked[0]!.messages.flatMap((m) => ("images" in m && Array.isArray(m.images) ? m.images.map((i) => i.label) : []));
   expect(sentLabels).toEqual([SCREEN_FRAME_LABEL]);
   // Both on, a question naming neither: both pictures, for awareness.
   asked.length = 0;
   await new LiveTurnRunner(look, {}, { approve: allowAll }).runTurn("hello there", [cam, scr], () => {}, new AbortController().signal);
-  expect(noteOf(asked[0]!)).toContain("[Live camera and screen attached, labelled in order.]");
+  expect(noteOf(asked[0]!)).toContain("[2 live pictures attached: picture 1 is the live webcam");
   // Camera only: a screen question is told the screen isn't there.
   asked.length = 0;
   await new LiveTurnRunner(look, {}, { approve: allowAll }).runTurn("what's on my screen?", [cam], () => {}, new AbortController().signal);

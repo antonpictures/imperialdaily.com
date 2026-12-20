@@ -130,6 +130,9 @@ describe("the tools in every session", () => {
     expect(mentionsTime("remind me at 6pm")).toBe(true);
     expect(mentionsTime("set a timer for 10 minutes")).toBe(true);
     expect(mentionsTime("what's the weather tomorrow?")).toBe(true);
+    expect(mentionsTime("what time is it?")).toBe(true);
+    expect(mentionsTime("What's the date today?")).toBe(true);
+    expect(mentionsTime("what day is it")).toBe(true);
     expect(mentionsTime("look at this photo of her")).toBe(false);
     expect(mentionsTime("tell me a story")).toBe(false);
     expect(mentionsTime("")).toBe(false);
@@ -137,7 +140,7 @@ describe("the tools in every session", () => {
 
   it("bring the local time into the transient tail, while the system prompt stays byte-identical", () => {
     const list = registry.tools(CHAT, session).list;
-    expect(clockNote(list)).toBe("It is now 3:00 PM on Thursday, October 1, 2026 (America/Los_Angeles, PDT). Use it only to work out times they mention (\"at 6pm\"). Never read it out unless they ask for it.");
+    expect(clockNote(list)).toBe("It is now 3:00 PM on Thursday, October 1, 2026 (America/Los_Angeles, PDT). Use it to work out times they mention (\"at 6pm\"), and if they ask what time or date it is, answer from it directly. Never read it out otherwise.");
     expect(clockNote(list.filter((t) => t.group !== "reminders"))).toBe("");
     const chat = CHAT.prompt(list), flow = FLOW.prompt(list);
     vi.setSystemTime(NOW + 47 * 60_000);

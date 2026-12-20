@@ -29,6 +29,7 @@ import { admirationCue, confirmationName, ensureSeedPeople, identify, PRINT_MATC
 import { turnEnded, turnStarted } from "../memory/consolidate.js";
 import { classifySpeechAct, isViewCorrection, rhythmCue, isNearReaction, isReaction, nextReactionLine, claimsUnbackedAction, looksLikeRequest, needsFillerRetry, retryNoteFor, createReplyGuard, stripReasoning } from "./nativeSay.js";
 import { isContinuation, isMetaAddress } from "./reaction.js";
+import { clockAnswer, localClockQuestion } from "./clock.js";
 import { applyCompactionNote, harnessContextVerdict, localContextWindow, summarizeHistory, summaryCut } from "./contextBudget.js";
 
 type Frame = { data: string; mime: string; source?: "camera" | "screen" | "attachment"; phash?: string; motion?: boolean };
@@ -162,7 +163,7 @@ const asksToSee = (text: string): boolean =>
  *  attached over it, and it gets no reasoning budget to reconcile a view it
  *  never asked for. A direct request ("could you read this?") is not framed
  *  this way and stays a look. */
-const HYPOTHETICAL = /\b(?:what if|imagine|maybe|perhaps|someday|some day|in the future|one day|wish|feature)\b|\b(?:i|we|you|she|he|it|they)\s+(?:could|would|might|should)\b(?!\s+like\b)/i;
+const HYPOTHETICAL = /\b(?:what if|imagine|maybe|perhaps|someday|some day|in the future|one day|wish|feature)\b|\b(?:i|we|you|she|he|it|they)\s+(?:could|would|might|should)\b(?!\s+(?:like|have|be|share|show|turn|see|look|put|get|start|stop)\b)/i;
 export const ideaTalk = (text: string): boolean => HYPOTHETICAL.test(text);
 
 /** He asked something this turn, even inside a longer feeling statement
@@ -209,7 +210,7 @@ export const focusedSources = (text: string, shared: readonly ViewSource[]): Vie
  *  the three sources has its own label: the model is never asked to infer
  *  which of two JPEGs is the webcam from array order alone. */
 export const CAMERA_FRAME_LABEL = "This picture is the live webcam: the owner, in person, right now.";
-export const SCREEN_FRAME_LABEL = "This picture is the shared screen: what you and the owner are watching together.";
+export const SCREEN_FRAME_LABEL = "This picture is the shared screen: what you and the owner are watching together. It may show this app itself — a transcript or chat lines and names on it are this call, not other people in the room.";
 const ATTACHMENT_FRAME_LABEL = "This picture is an image attached to this message.";
 
 export const frameLabel = (frame: Frame): string =>
@@ -621,6 +622,15 @@ export class LiveTurnRunner {
     this.modelOverride = o;
   }
 
+  /** The brain the current (or last) turn actually runs on, after the line and
+   *  the speaker's own brain were applied. Read by tools that do their own
+   *  model work (the web worker behind `delegate`), so a sub-lookup runs on the
+   *  same brain as the voice instead of the settings default. */
+  private turnBrain: ResolvedLive | null = null;
+  currentBrain(): ResolvedLive | null {
+    return this.turnBrain ?? this.modelOverride;
+  }
+
   /** The context window shown next to the tokens used. For a local Ollama
    *  model the loaded context (/api/ps) and the Modelfile num_ctx (/api/show
    *  parameters) are fetched raw and handed to the Rust policy, which ranks
@@ -792,6 +802,19 @@ export class LiveTurnRunner {
       finish();
       return;
     }
+    // "What time is it?" is answered in code, from the real clock: asking a
+    // model made it say it could not see a clock (and ask for the camera),
+    // especially with a screen picture attached. A qualified question ("in
+    // Tokyo", "when does the train leave") is not this clock and falls through.
+    const clockAsk = !proactive ? localClockQuestion(userText) : null;
+    if (clockAsk) {
+      const answer = clockAnswer(clockAsk);
+      this.messages.push({ role: "user", text: userText });
+      await emit({ type: "text_delta", text: answer });
+      this.messages.push({ role: "assistant", text: answer });
+      finish();
+      return;
+    }
     // A question about the past is answered from disk. Never attach the camera:
     // that is how "what brand did I show you?" became an invented "Speedo".
     const recalling = isRecallQuestion(userText);
@@ -861,6 +884,8 @@ export class LiveTurnRunner {
         ({ provider, model, apiKey, effort, reasoningOff } = live);
       }
     }
+    // What this turn really answers on, for tools that run their own sub-model.
+    this.turnBrain = live;
     if (!model) { await emit({ type: "error", message: "No model selected. Open Settings and pick a provider + model.", code: "no_model" }); finish(); return; }
     if (!apiKey && !provider.keyless) { await emit({ type: "error", message: `No API key for ${provider.name}. Add one in Settings.`, code: "no_key" }); finish(); return; }
     // Free-only providers never spend: a paid model saved by an older build is
@@ -1034,7 +1059,6 @@ export class LiveTurnRunner {
         imgs = labeledImages(attached);
       }
       if (shown.length) {
-        const sources = frameSources(shown);
         const key = viewKey(shown);
         const unchanged = !!this.viewMemo && sameView(this.viewMemo.seen, shown);
         // The view rides every turn while it is shared, and is never hidden
@@ -1074,9 +1098,13 @@ export class LiveTurnRunner {
             : "";
           {
             // Factual context only, like a chat attachment: the labels on the
-            // pictures themselves say which is the webcam and which the
-            // screen. No stage directions about how to talk about them.
-            text += `\n\n[Live ${sources} attached, labelled in order.]`;
+            // pictures themselves say which is which, and this line says it
+            // again in plain words, in order. A model that only got "live
+            // camera and screen" once called the webcam a screenshot.
+            const pictureNames = shown.map((f) => (f.source === "screen"
+              ? "the shared screen (their computer display)"
+              : "the live webcam (the person in the room, right now)"));
+            text += `\n\n[${pictureNames.length === 1 ? "One live picture" : `${pictureNames.length} live pictures`} attached: ${pictureNames.map((n, i) => `picture ${i + 1} is ${n}`).join("; ")}.]`;
             if (unchanged) text += `\n[Same live view as the last turn.]`;
             // A source the turn asks about but that is not on: say so, so the
             // model never answers as if the other one were it.
