@@ -27,9 +27,9 @@ import { InferenceLineFacts } from "./InferenceLineFacts";
 // itself, and the lowest effort is its default, because every extra thinking
 // token is silence on a spoken line.
 
-// The two answers, one for you to run both sides: "Model" is your own key,
+// The two answers, one for you to run both sides: "Character" is your own key,
 // "Agent" is a coding agent on this machine. No third wording anywhere.
-export const API_KEY = "Model";
+export const API_KEY = "Character";
 export const CODING_AGENT = "Agent";
 const SHOWN_MISSING = 2;
 
