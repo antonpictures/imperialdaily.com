@@ -68,6 +68,32 @@ describe("GET /api/files/:token", () => {
     h.owner = "anon-a";
     expect((await GET(new Request("http://x"), { params: Promise.resolve({ token: "b".repeat(32) }) })).status).toBe(404);
   });
+
+  it("answers a byte range with 206 and just those bytes, so a video can seek", async () => {
+    const r = await GET(new Request(`http://x/api/files/${h.token}?inline=1`, { headers: { range: "bytes=1-3" } }), { params: Promise.resolve({ token: h.token }) });
+    expect(r.status).toBe(206);
+    expect(r.headers.get("content-range")).toBe("bytes 1-3/5");
+    expect(r.headers.get("accept-ranges")).toBe("bytes");
+    expect(await r.text()).toBe("ell");
+    const open = await GET(new Request(`http://x/api/files/${h.token}`, { headers: { range: "bytes=2-" } }), { params: Promise.resolve({ token: h.token }) });
+    expect(open.status).toBe(206);
+    expect(await open.text()).toBe("llo");
+  });
+
+  it("is a 416 for a range past the end", async () => {
+    const r = await GET(new Request(`http://x/api/files/${h.token}`, { headers: { range: "bytes=9-12" } }), { params: Promise.resolve({ token: h.token }) });
+    expect(r.status).toBe(416);
+    expect(r.headers.get("content-range")).toBe("bytes */5");
+  });
+
+  it("plays video in place, never as markup", async () => {
+    const path = join(h.dir, "clip.mp4");
+    writeFileSync(path, "fake");
+    h.file = { ...h.file!, path, name: "clip.mp4", mime: "video/mp4" };
+    const r = await get("?inline=1");
+    expect(r.headers.get("content-type")).toBe("video/mp4");
+    expect(r.headers.get("content-disposition")).toContain("inline");
+  });
 });
 
 describe("DELETE /api/files/:token", () => {

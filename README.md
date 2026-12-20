@@ -84,6 +84,10 @@ its own gets an automatic one.
   your cloned voice) starts speaking while the reply is still being written.
 - **Remembers.** History and memory live in your own store, not a vendor's.
 - **Uses tools.** Web search, files, shell, skills, computer use.
+- **Edits video.** Point a character at a folder of footage and a brief; the
+  `video-edit` skill and its local ffmpeg engine cut, title, score and check a
+  finished video, and `edit_video` hands it back as a downloadable file with an
+  inline player (`docs/VIDEO.md`).
 - **Has a face.** Her face in the orb is a fitted 3D head: it mouths her words
   as she speaks, blinks, wears the call's mood, and looks at you. Radius, Jeff's
   Inception, Codex Altman Free, The Octocat, SpaceX Free, Carlton Free, Maria

@@ -19,6 +19,7 @@ export const GROUPS = {
   reminders: { name: "Reminders", icon: "alarm", description: "Timers and reminders, even offline" },
   whatsapp: { name: "WhatsApp", icon: "message-circle", description: "Reads and sends WhatsApp messages through the linked session on this Mac", needs: "Needs wacli linked on this Mac" },
   shell: { name: "Shell", icon: "terminal", description: "Imperial Daily's own command runner", needs: "Needs the desktop app" },
+  video: { name: "Video editing", icon: "film", description: "Edits a folder of footage into a finished video, locally", needs: "Needs ffmpeg on this Mac" },
   skills: { name: "Skills", icon: "book", description: "Saves a workflow you describe as a new skill" },
   connectors: { name: "Connectors", icon: "plug", description: "Adds, signs in to and checks your MCP connectors" },
 } as const satisfies Record<string, { name: string; icon: string; description: string; needs?: string }>;
@@ -35,8 +36,12 @@ export type ToolGroupId = keyof typeof GROUPS;
  */
 export const isHostedProfile = (): boolean => process.env.OPENLIVE_PROFILE?.trim() === "hosted";
 
-/** The groups a hosted companion may use. Everything else is denied below. */
-export const HOSTED_ALLOWED_GROUPS: ReadonlySet<ToolGroupId> = new Set(["web", "assistant", "reminders"]);
+/** The groups a hosted companion may use. Everything else is denied below.
+ *  "video" is here because rendering footage is the owner's own work on their
+ *  own machine: the edit_video tool itself refuses every identity except the
+ *  machine owner (LOCAL_OWNER), so a stranger's session still never reaches
+ *  it - the group allowance only lets the owner's own account use it. */
+export const HOSTED_ALLOWED_GROUPS: ReadonlySet<ToolGroupId> = new Set(["web", "assistant", "reminders", "video"]);
 
 /**
  * Every group the hosted profile denies, in table order. Derived from the

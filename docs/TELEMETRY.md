@@ -660,7 +660,7 @@ Limit: none.
 
 | Property | Meaning | Values | Sent |
 | --- | --- | --- | --- |
-| `action` | Which item: `new_call` is New call; `new_flow` is Start Flow; `flow_on` and `flow_off` turn Flow on or off; `dictate_on` and `dictate_off` turn Dictate on or off; `talk_hands_free` and `talk_ptt` pick how you talk. | `open`, `new_call`, `new_flow`, `flow_on`, `flow_off`, `dictate_on`, `dictate_off`, `talk_hands_free`, `talk_ptt`, `allow_accessibility`, `settings`, `quit` | always |
+| `action` | Which item: `new_call` is New call; `new_flow` is Start Flow; `flow_on` and `flow_off` turn Flow on or off; `stop_flow` ends a running Flow task; `dictate_on` and `dictate_off` turn Dictate on or off; `talk_hands_free` and `talk_ptt` pick how you talk. | `open`, `new_call`, `new_flow`, `flow_on`, `flow_off`, `stop_flow`, `dictate_on`, `dictate_off`, `talk_hands_free`, `talk_ptt`, `allow_accessibility`, `settings`, `quit` | always |
 
 ### `feature_usage`
 
@@ -814,7 +814,7 @@ The Values cells link here for the long lists.
 
 ### Provider ids
 
-`anthropic`, `openai`, `minimax`, `ollama`, `ollama-cloud`, `groq`, `openrouter`, `deepseek`, `mistral`, `xai`, `google`, `together`, `fireworks`, `cerebras`, `perplexity`, `opencode-go`, `opencode-zen`, `nvidia`, `radius`, `inception`, `nous`
+`anthropic`, `openai`, `minimax`, `ollama`, `ollama-cloud`, `groq`, `openrouter`, `deepseek`, `mistral`, `xai`, `google`, `together`, `fireworks`, `cerebras`, `perplexity`, `opencode-go`, `opencode-zen`, `nvidia`, `radius`, `inception`, `nous`, `pups`
 
 ### Coding agent ids
 

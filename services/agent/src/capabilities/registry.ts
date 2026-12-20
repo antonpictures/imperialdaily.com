@@ -7,6 +7,7 @@ import { FILE_TOOLS } from "./files.js";
 import { ACTION_TOOLS } from "./actions.js";
 import { findFilesTool } from "./find.js";
 import { EDIT_TOOLS } from "./checkpoints.js";
+import { VIDEO_TOOLS } from "./video.js";
 import { WORKER_TOOLS } from "./web.js";
 import { saveSkill } from "../skills/tools.js";
 import { CONNECTOR_SETUP_TOOLS } from "../connectors/setup.js";
@@ -61,6 +62,7 @@ const builtins: ToolProvider = (s) => [
   ...ACTION_TOOLS,
   findFilesTool,
   ...EDIT_TOOLS,
+  ...VIDEO_TOOLS,
   saveSkill,
   ...CONNECTOR_SETUP_TOOLS,
 ];

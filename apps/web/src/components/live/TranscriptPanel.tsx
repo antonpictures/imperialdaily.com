@@ -465,8 +465,27 @@ function ReasoningRow({ text, live }: { text: string; live: boolean }) {
 
 /** A file the caller downloaded: its clickable link printed directly in the
  *  chat under the reply, outside the collapsed work block, for every character
- *  and line. The URL text is visible (and clickable) — never read aloud. */
+ *  and line. The URL text is visible (and clickable) - never read aloud. A
+ *  video or audio file plays in place first, with the download under it. */
+const MEDIA_EXT = /\.(mp4|webm|m4v|mov|mp3|m4a|wav)$/i;
 function FileLinkCard({ file }: { file: { url: string; name: string; mime?: string; bytes?: number } }) {
+  const video = file.mime?.startsWith("video/") || /\.(mp4|webm|m4v|mov)$/i.test(file.name);
+  const audio = !video && (file.mime?.startsWith("audio/") || MEDIA_EXT.test(file.name));
+  if (video || audio) {
+    return (
+      <div className="animate-fade-in w-full min-w-0 overflow-hidden rounded-xl border border-hairline bg-float">
+        {video
+          ? <video controls playsInline preload="metadata" src={`${file.url}?inline=1`} className="aspect-video w-full bg-black" />
+          : <audio controls preload="metadata" src={`${file.url}?inline=1`} className="w-full px-3 pt-2" />}
+        <a href={file.url} download={file.name}
+          className="flex min-w-0 items-center gap-2 px-3 py-2 text-body transition hover:bg-hover">
+          <Download aria-hidden className="size-4 shrink-0 text-accent" />
+          <span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
+          <span className="shrink-0 text-caption text-faint">Download</span>
+        </a>
+      </div>
+    );
+  }
   return (
     <a href={file.url} download={file.name} target="_blank" rel="noreferrer"
       className="animate-fade-in flex w-full min-w-0 items-center gap-2 rounded-xl border border-hairline bg-float px-3 py-2 text-left text-body transition hover:border-strong">
@@ -487,23 +506,15 @@ function fileCard(detail: string | undefined): { url: string; name: string } | n
   if (!detail) return null;
   const m = detail.match(/\/api\/files\/([0-9a-f]{32})/);
   if (!m) return null;
-  const nm = detail.match(/"([^"\n]{1,120})"|'([^'\n]{1,120})'|([A-Za-z0-9][\w\-. ]{1,119}\.(?:txt|md|json|pdf|html|csv|png|jpe?g))/);
+  const nm = detail.match(/"([^"\n]{1,120})"|'([^'\n]{1,120})'|([A-Za-z0-9][\w\-. ]{1,119}\.(?:txt|md|json|pdf|html|csv|png|jpe?g|mp4|webm|mov|m4v|mp3|m4a|wav|srt))/);
   return { url: `/api/files/${m[1]}`, name: nm?.[1] ?? nm?.[2] ?? nm?.[3] ?? "file" };
 }
 
 function ToolRow({ part }: { part: Extract<Part, { kind: "tool" }> }) {
   const [full, setFull] = useState(false);
   const m = meta(part.tool);
-  const file = part.tool === "publish_file" || part.tool === "make_document" ? fileCard(part.detail) : null;
-  if (file) {
-    return (
-      <a href={file.url} download className="animate-fade-in flex w-full min-w-0 items-center gap-2 rounded-xl border border-hairline bg-float px-3 py-2 text-left text-body transition hover:border-strong">
-        <Download aria-hidden className="size-4 shrink-0 text-accent" />
-        <span className="min-w-0 flex-1 truncate font-medium">{file.name}</span>
-        <span className="shrink-0 text-caption text-faint">Download</span>
-      </a>
-    );
-  }
+  const file = part.tool === "publish_file" || part.tool === "make_document" || part.tool === "edit_video" ? fileCard(part.detail) : null;
+  if (file) return <FileLinkCard file={file} />;
   const failed = part.done && part.detail === "error";
   return (
     <button type="button" onClick={() => part.summary && setFull((v) => !v)} aria-expanded={part.summary ? full : undefined}

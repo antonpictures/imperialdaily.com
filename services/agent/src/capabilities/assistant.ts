@@ -171,7 +171,46 @@ const forget: Tool<{ query: string }, null> = {
  *  generated text file) published as an unguessable link, owned by whoever is
  *  on the call. The transcript shows it as a download card; the link itself
  *  is never spoken aloud (a URL read by TTS is gibberish). */
-const publishFileTool: Tool<{ path: string; label?: string; folder?: string }, { file: { url: string; name: string; bytes: number; mime: string } } | null> = {
+type PublishedFile = { url: string; name: string; bytes: number; mime: string };
+
+const MIME_BY_EXT: Record<string, string> = {
+  ".txt": "text/plain", ".md": "text/markdown", ".json": "application/json", ".pdf": "application/pdf",
+  ".html": "text/html", ".csv": "text/csv", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+  ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime",
+  ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".srt": "text/plain", ".vtt": "text/vtt",
+};
+
+/**
+ * Copy a finished file into the owner's outbox and register it for download.
+ * The one publish path: `publish_file` for documents, `edit_video` for a
+ * rendered video (a bigger cap - a minute of 1080p is a hundred megabytes).
+ * Returns why it failed instead of throwing, so each tool words its own reply.
+ */
+export function publishPath(ctx: Partial<ToolCtx> | undefined, src: string, opts: { label?: string; folder?: string; maxBytes?: number } = {}): { ok: true; file: PublishedFile; size: number } | { ok: false; why: string } {
+  const owner = ctx?.owner ?? LOCAL_OWNER;
+  const max = opts.maxBytes ?? 25 * 1024 * 1024;
+  let size = 0;
+  try {
+    if (!existsSync(src) || !statSync(src).isFile()) return { ok: false, why: "I can't find that file" };
+    size = statSync(src).size;
+  } catch { return { ok: false, why: "I can't read that file" }; }
+  if (size <= 0) return { ok: false, why: "that file is empty" };
+  if (size > max) return { ok: false, why: `that file is over ${Math.round(max / (1024 * 1024))} MB` };
+  const token = createHash("sha256").update(randomUUID()).digest("hex").slice(0, 32);
+  const mime = MIME_BY_EXT[extname(src).toLowerCase()] ?? "application/octet-stream";
+  const name = String(opts.label ?? "").trim() || basename(src);
+  const dir = outboxFor(owner, opts.folder);
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    copyFileSync(src, join(dir, `${token}-${basename(src)}`));
+  } catch { return { ok: false, why: "couldn't store a copy" }; }
+  const url = `/api/files/${token}`;
+  registerFile({ token, owner, path: join(dir, `${token}-${basename(src)}`), name, mime, bytes: size });
+  recordWork(ctx, name, workKind(basename(src)));
+  return { ok: true, file: { url, name, bytes: size, mime }, size };
+}
+
+const publishFileTool: Tool<{ path: string; label?: string; folder?: string }, { file: PublishedFile } | null> = {
   name: "publish_file",
   group: "assistant",
   description: "Publish a file you made for the visitor (a compiled brief, notes, a list) as a download link they can open. Use it when they ask for a file, a link, or 'send me' something.",
@@ -184,31 +223,13 @@ const publishFileTool: Tool<{ path: string; label?: string; folder?: string }, {
     "`publish_file`: publish a file the visitor asked for, then tell them it's ready and its download link/card is shown right under your reply in the chat — NEVER read a URL aloud, letter by letter it is nonsense out loud. Call it once for that file; after it succeeds, never publish or remake the same file again in this turn.",
   ],
   async execute(args, ctx) {
-    const owner = ctx?.owner ?? LOCAL_OWNER;
     const src = String(args.path ?? "").trim();
-    const fail = (why: string) => text(`Couldn't publish that file: ${why}.`);
-    if (!src) return fail("no file given");
-    let size = 0;
-    try {
-      if (!existsSync(src) || !statSync(src).isFile()) return fail("I can't find that file");
-      size = statSync(src).size;
-    } catch { return fail("I can't read that file"); }
-    if (size <= 0 || size > 25 * 1024 * 1024) return fail(size <= 0 ? "that file is empty" : "that file is over 25 MB");
-    const token = createHash("sha256").update(randomUUID()).digest("hex").slice(0, 32);
-    const mimeByExt: Record<string, string> = { ".txt": "text/plain", ".md": "text/markdown", ".json": "application/json", ".pdf": "application/pdf", ".html": "text/html", ".csv": "text/csv", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg" };
-    const mime = mimeByExt[extname(src).toLowerCase()] ?? "application/octet-stream";
-    const name = String(args.label ?? "").trim() || basename(src);
-    const dir = outboxFor(owner, args.folder);
-    try {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      copyFileSync(src, join(dir, `${token}-${basename(src)}`));
-    } catch { return fail("couldn't store a copy"); }
-    const url = `/api/files/${token}`;
-    registerFile({ token, owner, path: join(dir, `${token}-${basename(src)}`), name, mime, bytes: size });
-    recordWork(ctx, name, workKind(basename(src)));
+    if (!src) return text("Couldn't publish that file: no file given.");
+    const r = publishPath(ctx, src, { label: args.label, folder: args.folder });
+    if (!r.ok) return text(`Couldn't publish that file: ${r.why}.`);
     return {
-      content: [{ type: "text", text: `Saved "${name}" (${size} bytes). Download: ${url} — the link/card is shown in the chat under your reply automatically; tell them it's ready there, never read the link aloud, and do not publish it again.` }],
-      details: { file: { url, name, bytes: size, mime } },
+      content: [{ type: "text", text: `Saved "${r.file.name}" (${r.size} bytes). Download: ${r.file.url} — the link/card is shown in the chat under your reply automatically; tell them it's ready there, never read the link aloud, and do not publish it again.` }],
+      details: { file: r.file },
     };
   },
 };

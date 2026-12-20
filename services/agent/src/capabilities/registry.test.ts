@@ -33,15 +33,15 @@ describe("the registry", () => {
   it("gives Flow its text tools first, then the machine, then Imperial Daily's own", () => {
     expect(names(FLOW, flow)).toEqual([
       "insert_text", "read_selection", "clipboard_read", "clipboard_write", "get_context",
-      ...DEVICE, "delegate", "remember", "forget", "publish_file", "make_document", ...REMINDERS, ...JOBS, ...WHATSAPP, ...FILES, "skill_list", "skill_read", "skill_match", "skill_resource", FIND, ...EDITS, ...SETUP,
+      ...DEVICE, "delegate", "remember", "forget", "publish_file", "make_document", ...REMINDERS, ...JOBS, ...WHATSAPP, ...FILES, "skill_list", "skill_read", "skill_match", "skill_resource", FIND, ...EDITS, "edit_video", ...SETUP,
     ]);
   });
 
   it("gives a call its own order, and the machine after it on the desktop", () => {
-    expect(names(CHAT, call)).toEqual([...CHAT.order, ...REMINDERS, ...JOBS, ...WHATSAPP, FIND, ...EDITS, ...SETUP]);
+    expect(names(CHAT, call)).toEqual([...CHAT.order, ...REMINDERS, ...JOBS, ...WHATSAPP, FIND, ...EDITS, "edit_video", ...SETUP]);
     const desktop = names(CHAT, { ...call, device });
     expect(desktop.slice(0, CHAT.order.length)).toEqual([...CHAT.order]);
-    expect(desktop.slice(CHAT.order.length).sort()).toEqual([...DEVICE.filter((n) => n !== "open_url"), ...REMINDERS, ...JOBS, ...WHATSAPP, FIND, ...EDITS, ...SETUP].sort());
+    expect(desktop.slice(CHAT.order.length).sort()).toEqual([...DEVICE.filter((n) => n !== "open_url"), ...REMINDERS, ...JOBS, ...WHATSAPP, FIND, ...EDITS, "edit_video", ...SETUP].sort());
   });
 
   it("has one open_url: the device's where there is one, the client's otherwise", async () => {
@@ -68,7 +68,7 @@ describe("the registry", () => {
   });
 
   it("offers nothing a session cannot reach", () => {
-    expect(names(CHAT, {})).toEqual(["delegate", "remember", "forget", "publish_file", "make_document", "skill_list", "skill_read", "skill_match", "skill_resource", ...REMINDERS, ...JOBS, ...WHATSAPP, FIND, ...SETUP]);
+    expect(names(CHAT, {})).toEqual(["delegate", "remember", "forget", "publish_file", "make_document", "skill_list", "skill_read", "skill_match", "skill_resource", ...REMINDERS, ...JOBS, ...WHATSAPP, FIND, "edit_video", ...SETUP]);
   });
 });
 

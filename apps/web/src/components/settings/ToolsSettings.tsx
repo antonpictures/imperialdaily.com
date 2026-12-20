@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlarmClock, Bell, Blocks, BookOpen, Briefcase, Folder, Globe, MessageCircle, Monitor, Plug, Search, ShieldQuestion, Sparkles, SquareTerminal, Type, Undo2, Zap, type LucideIcon } from "lucide-react";
+import { AlarmClock, Bell, Blocks, BookOpen, Briefcase, Film, Folder, Globe, MessageCircle, Monitor, Plug, Search, ShieldQuestion, Sparkles, SquareTerminal, Type, Undo2, Zap, type LucideIcon } from "lucide-react";
 import { ToolGlyph } from "@/components/live/ToolGlyph";
 import type { CapabilitiesWire, EditWire, OnDemandMode, ReminderWire, ToolGroupWire } from "@companion/shared";
 import { api } from "@/lib/api";
@@ -16,7 +16,7 @@ import { BuiltInBadge, NoMatch, OneLine, QueryState, card, grid2, msg, tile } fr
 export const capabilitiesQuery = { queryKey: ["capabilities"], queryFn: api.capabilities };
 
 // The agent names an icon; one it does not know yet still draws.
-const ICONS: Record<string, LucideIcon> = { monitor: Monitor, folder: Folder, globe: Globe, type: Type, sparkles: Sparkles, terminal: SquareTerminal, bell: Bell, search: Search, undo: Undo2, book: BookOpen, plug: Plug, alarm: AlarmClock, briefcase: Briefcase, "message-circle": MessageCircle };
+const ICONS: Record<string, LucideIcon> = { monitor: Monitor, folder: Folder, globe: Globe, type: Type, sparkles: Sparkles, terminal: SquareTerminal, bell: Bell, search: Search, undo: Undo2, book: BookOpen, plug: Plug, alarm: AlarmClock, briefcase: Briefcase, "message-circle": MessageCircle, film: Film };
 // Chips a card shows before "+N": about two short lines at the card's narrowest.
 const CHIPS = 4;
 // Upcoming timers and reminders the Reminders card lists before "and N more".

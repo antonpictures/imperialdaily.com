@@ -132,7 +132,7 @@ function connect(chatId: string, agentId: string | null = "codex", resumeSession
   return { ws, say, done, started };
 }
 
-const CALL_TOOLS = "delegate, update_todos, remember, forget, publish_file, make_document, look, clipboard_read, clipboard_write, open_url, list_dir, read_file, write_file, edit_file, delete_path, move_path, make_dir, run_command, run_shell, skill_list, skill_read, skill_match, skill_resource, bring_character, set_timer, remind, list_reminders, cancel_reminder, add_job, run_job, list_jobs, stop_job, whatsapp_sync, whatsapp_chats, whatsapp_messages, whatsapp_send, whatsapp_send_file, find_files, list_edits, undo_edit, save_skill, list_connectors, add_connector, connector_sign_in, reconnect_connector";
+const CALL_TOOLS = "delegate, update_todos, remember, forget, publish_file, make_document, look, clipboard_read, clipboard_write, open_url, list_dir, read_file, write_file, edit_file, delete_path, move_path, make_dir, run_command, run_shell, skill_list, skill_read, skill_match, skill_resource, bring_character, set_timer, remind, list_reminders, cancel_reminder, add_job, run_job, list_jobs, stop_job, whatsapp_sync, whatsapp_chats, whatsapp_messages, whatsapp_send, whatsapp_send_file, find_files, list_edits, undo_edit, edit_video, save_skill, list_connectors, add_connector, connector_sign_in, reconnect_connector";
 
 test("a coding agent in a call uses look, the clipboard and remember as the built-in brain does", async () => {
   const prompts = await stubAgent();

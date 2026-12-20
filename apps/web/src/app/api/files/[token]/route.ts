@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 // and off the disk, again only for its owner.
 
 /** Types a browser may render in place without running anything. */
-const SAFE_INLINE = /^(image\/(png|jpeg|webp|gif)|application\/pdf|text\/(plain|markdown|csv)|application\/json)$/;
+const SAFE_INLINE = /^(image\/(png|jpeg|webp|gif)|application\/pdf|text\/(plain|markdown|csv)|application\/json|video\/(mp4|webm|quicktime)|audio\/(mpeg|mp4|wav))$/;
 /** Markup that is safe only as source: its characters are shown, not parsed. */
 const AS_TEXT = /^(text\/html|image\/svg\+xml|text\/xml|application\/xml)$/;
 
@@ -42,16 +42,39 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   const inline = new URL(req.url).searchParams.get("inline") === "1";
   const mime = file.mime || "application/octet-stream";
   const shown = inline ? (SAFE_INLINE.test(mime) ? mime : AS_TEXT.test(mime) ? "text/plain; charset=utf-8" : "") : "";
+  const base = {
+    "content-type": shown || mime,
+    "content-disposition": `${shown ? "inline" : "attachment"}; filename="${file.name.replace(/["\r\n]/g, "_")}"`,
+    "cache-control": "private, no-store",
+    "x-content-type-options": "nosniff",
+    "accept-ranges": "bytes",
+  };
+  // Byte ranges: a video player seeks with Range, and without a 206 answer
+  // Safari will not play the file at all and Chrome cannot scrub it.
+  const range = req.headers.get("range")?.trim();
+  const m = range && /^bytes=(\d*)-(\d*)$/.exec(range);
+  if (m) {
+    let start = m[1] ? Number(m[1]) : NaN;
+    let end = m[2] ? Number(m[2]) : NaN;
+    if (Number.isNaN(start)) {
+      start = Math.max(0, size - (Number.isNaN(end) ? 0 : end));
+      end = size - 1;
+    } else if (Number.isNaN(end) || end >= size) {
+      end = size - 1;
+    }
+    if (start > end || start >= size) {
+      return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+    }
+    const stream = createReadStream(file.path, { start, end });
+    return new Response(stream as unknown as BodyInit, {
+      status: 206,
+      headers: { ...base, "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1) },
+    });
+  }
   const stream = createReadStream(file.path);
   // @ts-expect-error Node Readable streams as a web body
   return new Response(stream, {
-    headers: {
-      "content-type": shown || mime,
-      "content-length": String(size),
-      "content-disposition": `${shown ? "inline" : "attachment"}; filename="${file.name.replace(/["\r\n]/g, "_")}"`,
-      "cache-control": "private, no-store",
-      "x-content-type-options": "nosniff",
-    },
+    headers: { ...base, "content-length": String(size) },
   });
 }
 
