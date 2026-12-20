@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useShallow } from "zustand/react/shallow";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { AlertCircle, Brain, Check, ChevronRight, ClipboardPaste, Copy, Download, Image as ImageIcon, Keyboard, ListTodo, Loader2, PanelRightClose, Pencil, Rabbit } from "lucide-react";
+import { AlertCircle, Brain, Check, ChevronRight, ClipboardPaste, Copy, Download, Globe, Image as ImageIcon, Keyboard, ListTodo, Loader2, PanelRightClose, Pencil, Rabbit } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cleanDisplayName } from "@companion/shared";
 import { isHosted } from "@/lib/hosted";
@@ -410,6 +410,9 @@ const WorkBlock = memo(function WorkBlock({ parts, active, startedAt, endedAt }:
   const runningLabel = running?.kind === "tool" ? `${meta(running.tool).active}…`
     : running?.kind === "acp_tool" ? `${kindMeta(running.call.kind).active} ${running.call.title}…` : "Thinking…";
   const hasReasoning = showReasoning && parts.some((p) => p.kind === "reasoning");
+  // Reasoning the website hides: the fold still shows something is happening
+  // (a turning globe while the model works) instead of opening onto nothing.
+  const hiddenReasoning = !showReasoning && parts.some((p) => p.kind === "reasoning");
   const summary = summarizeWork(tools);
   const took = startedAt && endedAt ? formatDuration(endedAt - startedAt) : null;
 
@@ -432,6 +435,7 @@ const WorkBlock = memo(function WorkBlock({ parts, active, startedAt, endedAt }:
       </button>
       <Disclosure open={expanded}>
         <div className="ml-1.5 flex flex-col gap-1 border-l border-border py-1 pl-3.5">
+          {hiddenReasoning && (active || shown.length === 0) && <HiddenThinkingRow live={active} />}
           {shown.map((p, i) =>
             p.kind === "reasoning" ? <ReasoningRow key={i} text={p.text} live={active && i === shown.length - 1} />
               : p.kind === "tool" ? <ToolRow key={i} part={p} />
@@ -442,6 +446,17 @@ const WorkBlock = memo(function WorkBlock({ parts, active, startedAt, endedAt }:
     </div>
   );
 });
+
+/** The website's stand-in for reasoning it does not show: a globe turning
+ *  while the model works, so an opened fold never reads as stuck. */
+function HiddenThinkingRow({ live }: { live: boolean }) {
+  return (
+    <div className="flex min-h-7 items-center gap-2 text-label text-faint">
+      <Globe aria-hidden className={cn("size-3.5 shrink-0", live && "animate-spin [animation-duration:3.5s] motion-reduce:animate-none")} />
+      <span className={cn(live && "arc-shimmer")}>{live ? "Thinking…" : "Reasoning hidden"}</span>
+    </div>
+  );
+}
 
 /** The model's reasoning, muted and folded: thinking stays invisible by
  *  default (the row shimmers while it streams); one tap peeks. */
