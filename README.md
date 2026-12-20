@@ -15,7 +15,7 @@ answers out loud, and writes code with her own hands.
 
 ## Demo
 
-https://github.com/user-attachments/assets/6a404157-3c84-4eeb-beb6-323f3fa90e27
+https://github.com/user-attachments/assets/615e6306-0ce4-443e-a606-229e73505799
 
 ---
 
