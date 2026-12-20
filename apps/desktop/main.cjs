@@ -177,9 +177,10 @@ function wirePermissions() {
     try {
       const sources = await desktopCapturer.getSources({ types: ["screen", "window"], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: false });
       const own = app.getName();
+      const currentDisplay = String(shareDisplayId());
       return sources
         .filter((s) => !(s.id.startsWith("window:") && s.name === own))
-        .map((s) => ({ id: s.id, name: s.name || (s.id.startsWith("screen:") ? "Screen" : "Window"), kind: s.id.startsWith("screen:") ? "screen" : "window", thumbnail: s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : "" }));
+        .map((s) => ({ id: s.id, name: s.name || (s.id.startsWith("screen:") ? "Screen" : "Window"), kind: s.id.startsWith("screen:") ? "screen" : "window", thumbnail: s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : "", displayId: s.display_id || "", current: s.id.startsWith("screen:") && s.display_id === currentDisplay }));
     } catch { return []; }
   });
   ipcMain.handle("openlive:screen-source", (_e, id) => {
@@ -191,10 +192,15 @@ function wirePermissions() {
       .then((sources) => {
         const picked = pendingScreenSource ? sources.find((s) => s.id === pendingScreenSource) : null;
         pendingScreenSource = null;
-        const screenSrc = picked || sources.find((s) => s.id.startsWith("screen:")) || sources[0];
+        const currentDisplay = String(shareDisplayId());
+        const screens = sources.filter((s) => s.id.startsWith("screen:"));
         // No source means Screen Recording TCC is not granted. The renderer
         // reads the real status and opens the exact settings pane; a made-up
         // source here only produces this TypeError, so fail cleanly.
+        const screenSrc = picked
+          || screens.find((s) => s.display_id === currentDisplay)
+          || screens[0]
+          || sources[0];
         callback(screenSrc ? { video: screenSrc } : {});
       })
       .catch(() => { pendingScreenSource = null; callback({}); });
@@ -505,6 +511,13 @@ function saveWindowState() {
 /** The work area of the display `bounds` sits on, or the primary's for a window with no place yet. */
 const workAreaOf = (bounds) => (bounds?.x != null ? screen.getDisplayMatching(bounds) : screen.getPrimaryDisplay()).workArea;
 const mainDisplayId = () => screen.getDisplayMatching(mainWin.getBounds()).id;
+/** The display a share defaults to: the focused app window's, else whichever window
+ *  is up, else the primary display. */
+function shareDisplayId() {
+  const wins = [ownerWin, mainWin].filter((w) => w && !w.isDestroyed());
+  const win = wins.find((w) => w.isFocused()) ?? wins[0];
+  return win ? screen.getDisplayMatching(win.getBounds()).id : screen.getPrimaryDisplay().id;
+}
 /** Keeps the window usable on the display it is on: its minimum never exceeds that
  *  work area and, when `reclamp`, a window that no longer fits is brought back inside it.
  *  Never on a move (it would fight the person dragging), and only where the window's

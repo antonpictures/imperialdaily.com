@@ -43,7 +43,7 @@ export const openScreenSettings = async (): Promise<void> => {
 };
 
 /** A screen or window the desktop shell can share, with a thumbnail for the picker. */
-export interface ScreenSource { id: string; name: string; kind: "screen" | "window"; thumbnail: string }
+export interface ScreenSource { id: string; name: string; kind: "screen" | "window"; thumbnail: string; displayId?: string; current?: boolean }
 
 /** Screens + windows from the desktop shell, or null in the browser (where
  *  getDisplayMedia shows its own native picker instead). */

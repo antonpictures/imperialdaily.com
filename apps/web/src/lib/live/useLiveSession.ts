@@ -6,7 +6,7 @@ import { chatStore, isRepeatTurn, turnKey } from "@/lib/chatStore";
 import { api } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { isAgentId, agentLabel, initialAgentModel } from "@companion/shared";
-import { chooseScreenSource, isDesktop, listScreenSources, notifyDesktop, openScreenSettings, screenPermissionStatus } from "@/lib/platform";
+import { chooseScreenSource, isDesktop, notifyDesktop, openScreenSettings, screenPermissionStatus } from "@/lib/platform";
 import { confirmMicGone, micMissing } from "./micFallback";
 import { LiveClient, type AgentId, type AgentMeta } from "./liveClient";
 import { CameraCapture } from "./cameraCapture";
@@ -340,7 +340,6 @@ export function useLiveSession(chatId: string) {
     try { camRef.current?.stop(); } catch { /* */ }              // camera light off
     try { screenRef.current?.stop(); } catch { /* */ }             // stop screen share
     stopBrowserVoice();                                            // OS voice off with the call
-    useLiveStore.getState().pickScreen?.(null); // a share picker left open resolves dismissed, never hangs
     if (assistantId.current) { chatStore.liveFinish(chatId, assistantId.current); assistantId.current = null; }
     serverTurn.current = null;
     serverTurnDone.current = false;
@@ -349,7 +348,7 @@ export function useLiveSession(chatId: string) {
     client.current = null; engine.current = null; camRef.current = null; screenRef.current = null;
     textBuf.current = ""; turnOpen.current = false; lastTurn.current = null;
     // Keep `error` so the user sees why it ended; start() clears it next time.
-    set({ active: false, phase: "off", textOnly: false, downloading: false, downloadPct: 0, cameraOn: false, screenOn: false, blurBg: false, muted: false, pttActive: false, cameraStream: null, screenStream: null, filesOpen: false, userCaption: "", userPartial: false, agentCaption: "", toolStatus: "", warming: false, permission: null, agentMeta: null, agentConnecting: false, todos: [], usage: null, terminals: {}, elicitation: null, typedQueue: [], screenPicker: null, pickScreen: null, lostMicId: null, participants: ["alice"], activeSpeaker: "alice" });
+    set({ active: false, phase: "off", textOnly: false, downloading: false, downloadPct: 0, cameraOn: false, screenOn: false, blurBg: false, muted: false, pttActive: false, cameraStream: null, screenStream: null, filesOpen: false, userCaption: "", userPartial: false, agentCaption: "", toolStatus: "", warming: false, permission: null, agentMeta: null, agentConnecting: false, todos: [], usage: null, terminals: {}, elicitation: null, typedQueue: [], screenPickerOpen: false, sharedSourceId: null, lostMicId: null, participants: ["alice"], activeSpeaker: "alice" });
   }, [chatId, set]);
   teardownRef.current = teardown;
 
@@ -1249,57 +1248,73 @@ export function useLiveSession(chatId: string) {
 
   // Share a screen/window — independent of the camera (both can be on). The
   // model sees the shared screen through the same inline-frame pipeline.
+  const stopScreenShare = useCallback(() => {
+    client.current?.control("screen_off");
+    try { screenRef.current?.stop(); } catch { /* */ }
+    screenRef.current = null;
+    set({ screenOn: false, screenStream: null });
+  }, [set]);
+
+  const shareScreen = useCallback(async (sourceId?: string): Promise<boolean> => {
+    if (isDesktop && sourceId) await chooseScreenSource(sourceId);
+    const cap = new CameraCapture();
+    screenRef.current = cap;
+    try {
+      await cap.startScreen(() => {
+        if (screenRef.current !== cap) return;
+        client.current?.control("screen_off");
+        try { screenRef.current?.stop(); } catch { /* */ }
+        screenRef.current = null;
+        set({ screenOn: false, screenStream: null, sharedSourceId: null });
+      });
+    } catch (e) {
+      try { cap.stop(); } catch { /* */ }
+      screenRef.current = null;
+      fact.current.screenFailed++;
+      const reason = await screenFailure(e);
+      set({ error: reason });
+      if (reason === SCREEN_PERM_COPY) void openScreenSettings();
+      return false;
+    }
+    featureUsed("n_screen_on");
+    fact.current.screen = true;
+    client.current?.control("screen_on");
+    set({ screenOn: true, screenStream: cap.getStream() ?? null, sharedSourceId: sourceId ?? null });
+    return true;
+  }, [set]);
+
+  // The Share button: stops a running share; otherwise on the desktop it opens
+  // the screen/window list (two clicks: button, then the item), and in a
+  // browser it goes straight to the native picker.
   const toggleScreen = useCallback(async () => {
+    if (useLiveStore.getState().screenOn) {
+      if (screenBusy.current) return;
+      screenBusy.current = true;
+      try { stopScreenShare(); } finally { screenBusy.current = false; }
+      return;
+    }
+    if (isDesktop) { set({ screenPickerOpen: !useLiveStore.getState().screenPickerOpen }); return; }
     if (screenBusy.current) return; // ignore a double-tap while the previous toggle resolves
     screenBusy.current = true;
-    try {
-      const on = !useLiveStore.getState().screenOn;
-      if (on) {
-        // Desktop: Electron serves the share with no picker of its own, so ask
-        // which screen or window first; the browser keeps its native picker.
-        // No sources (TCC denied) falls through to the direct attempt so the
-        // permission error + settings path runs unchanged.
-        if (isDesktop) {
-          const sources = await listScreenSources();
-          if (sources && sources.length) {
-            const id = await new Promise<string | null>((resolve) => {
-              set({ screenPicker: sources, pickScreen: resolve });
-            });
-            set({ screenPicker: null, pickScreen: null });
-            if (!id) return; // dismissed: sharing stays off
-            await chooseScreenSource(id);
-          }
-        }
-        const cap = new CameraCapture();
-        screenRef.current = cap;
-        try {
-          await cap.startScreen(() => {
-            client.current?.control("screen_off");
-            try { screenRef.current?.stop(); } catch { /* */ }
-            screenRef.current = null;
-            set({ screenOn: false, screenStream: null });
-          });
-        } catch (e) {
-          try { cap.stop(); } catch { /* */ }
-          screenRef.current = null;
-          fact.current.screenFailed++;
-          const reason = await screenFailure(e);
-          set({ error: reason });
-          if (reason === SCREEN_PERM_COPY) void openScreenSettings();
-          return;
-        }
-        featureUsed("n_screen_on");
-        fact.current.screen = true;
-        client.current?.control("screen_on");
-        set({ screenOn: true, screenStream: cap.getStream() ?? null });
-      } else {
-        client.current?.control("screen_off");
-        screenRef.current?.stop();
-        screenRef.current = null;
-        set({ screenOn: false, screenStream: null });
-      }
-    } finally { screenBusy.current = false; }
+    try { await shareScreen(); } finally { screenBusy.current = false; }
+  }, [shareScreen, stopScreenShare, set]);
+
+  // The chevron while sharing: open or close the list without touching the share.
+  const openScreenMenu = useCallback(() => {
+    set({ screenPickerOpen: !useLiveStore.getState().screenPickerOpen });
   }, [set]);
+
+  // A pick from the list: share that screen/window, switching straight over
+  // from a running share. The list closes first; a failure surfaces as before.
+  const pickScreenSource = useCallback(async (id: string) => {
+    set({ screenPickerOpen: false });
+    if (screenBusy.current) return;
+    screenBusy.current = true;
+    try {
+      if (useLiveStore.getState().screenOn) stopScreenShare();
+      await shareScreen(id);
+    } finally { screenBusy.current = false; }
+  }, [shareScreen, stopScreenShare, set]);
 
   const getLevels = useCallback(() => ({ mic: engine.current?.micLevel() ?? 0, agent: engine.current?.agentLevel() ?? 0 }), []);
   // Per-frequency-band energy (0..1) of the live voice — drives the orb's real
@@ -1346,5 +1361,5 @@ export function useLiveSession(chatId: string) {
     engine.current?.setGate(s.talk.mode === "ptt");
   }), [pttUp]);
 
-  return { start, startTextOnly, stop, prewarm, toggleMute, toggleCamera, toggleScreen, toggleBlur, getLevels, getBands, refreshDevices, setMic, setCam, answerPermission, sendNow, sendAside, notForYou, pttDown, pttUp, pttCancel };
+  return { start, startTextOnly, stop, prewarm, toggleMute, toggleCamera, toggleScreen, pickScreenSource, openScreenMenu, toggleBlur, getLevels, getBands, refreshDevices, setMic, setCam, answerPermission, sendNow, sendAside, notForYou, pttDown, pttUp, pttCancel };
 }

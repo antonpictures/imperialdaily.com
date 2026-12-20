@@ -31,8 +31,10 @@ import { TranscriptPanel } from "./TranscriptPanel";
 import { TopBar } from "./TopBar";
 import { DownloadOffer } from "./DownloadOffer";
 import { ParticipantsBar } from "./ParticipantsBar";
+import { ScreenPicker } from "./ScreenPicker";
 import { AgentSelect } from "./AgentControls";
 import { isPhoneBrowser } from "@/lib/phone";
+import { isDesktop } from "@/lib/platform";
 import { isTextTarget } from "@/lib/live/keyTargets";
 import { cn } from "@/lib/cn";
 import { menuItem, menuLabel, menuPanel, MenuCheck, useMenu, Button, Swap, Tooltip, notice } from "@/components/ui";
@@ -51,6 +53,8 @@ export interface InCallProps {
   cameraOn: boolean; screenOn: boolean; cameraStream: MediaStream | null; screenStream: MediaStream | null; error?: string;
   toggleMute: () => void;
   toggleCamera: () => void | Promise<void>; toggleScreen: () => void | Promise<void>;
+  pickScreenSource?: (id: string) => void | Promise<void>;
+  openScreenMenu?: () => void | Promise<void>;
   toggleBlur: () => void;
   setMic: (id: string) => void; setCam: (id: string) => void;
   getLevels: () => { mic: number; agent: number };
@@ -65,7 +69,7 @@ export interface InCallProps {
 
 export function InCall(props: InCallProps) {
   const { chatId, phase, muted, cameraOn, screenOn, cameraStream, screenStream, error,
-    toggleMute, toggleCamera, toggleScreen, toggleBlur, setMic, setCam, getLevels, getBands, onEnd, sendNow, sendAside, notForYou, pttDown, pttUp } = props;
+    toggleMute, toggleCamera, toggleScreen, pickScreenSource, openScreenMenu, toggleBlur, setMic, setCam, getLevels, getBands, onEnd, sendNow, sendAside, notForYou, pttDown, pttUp } = props;
   // Narrow selector: the captions and the status line change many times a turn,
   // so only <Caption> subscribes to them; this re-renders for the dock's state.
   const { ptt, mics, cams, micId, camId, blurBg, textOnly, browserVoice } = useLiveStore(useShallow((s) => ({
@@ -79,6 +83,8 @@ export function InCall(props: InCallProps) {
   // included: whoever leads the line (Alice by default, Radius on his) wears
   // their own face — Alice's card has none, so she stays the glass orb.
   const speakerCard = useLiveStore((s) => s.cast.find((c) => c.id === s.activeSpeaker) ?? null);
+  const pickerOpen = useLiveStore((s) => s.screenPickerOpen);
+  const shareRef = useRef<HTMLDivElement>(null);
   const speakerPortrait = speakerCard?.portrait ?? null;
   const speakerPortraits = speakerCard?.portraits ?? null;
   const warming = useLiveStore((s) => s.warming);
@@ -246,7 +252,7 @@ export function InCall(props: InCallProps) {
   // One dock, two homes: the desktop instance lives in the stage, the phone
   // instance under the composer. Same controls, one call.
   const renderDock = (tour: boolean) => (
-          <div className="mt-auto flex w-full shrink-0 flex-col items-center gap-3 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3">
+          <div className="mt-auto flex w-full shrink-0 flex-col items-center gap-3 px-4 pb-[max(1.5rem,4.5vh,env(safe-area-inset-bottom))] pt-3">
           {/* Status pill (caption) while sharing, above the control bar
               so toggling a screen/camera share never resizes the bar itself.
               The face lives in the floating cluster now, not here. */}
@@ -287,7 +293,22 @@ export function InCall(props: InCallProps) {
             <ControlWithMenu on={cameraOn} icon={cameraOn ? Video : VideoOff} label={cameraOn ? "Turn camera off" : "Turn camera on"} keys="C" onClick={() => void toggleCamera()}
               devices={cams} activeId={camId} onPick={setCam} kind="Camera" />
             {BACKGROUND_BLUR_ENABLED && <IconBtn on={blurBg} label={blurBg ? "Blur background: on" : "Blur background: off"} keys="B" onClick={toggleBlur} icon={WandSparkles} />}
-            <IconBtn on={screenOn} label={screenOn ? "Stop sharing screen" : "Share screen"} keys="S" onClick={() => void toggleScreen()} icon={screenOn ? ScreenShareOff : ScreenShare} />
+            <div ref={shareRef} className="relative flex items-center">
+              <IconBtn on={screenOn} label={screenOn ? "Stop sharing screen" : "Share screen"} keys="S" onClick={() => void toggleScreen()}
+                icon={screenOn ? ScreenShareOff : ScreenShare} menuOpen={isDesktop && !screenOn ? pickerOpen : undefined} />
+              {isDesktop && screenOn && openScreenMenu && (
+                <Tooltip label="Switch screen or window" className="-mr-1.5">
+                  <button type="button" aria-haspopup="menu" aria-expanded={pickerOpen} aria-label="Switch screen or window"
+                    onClick={() => void openScreenMenu()}
+                    className="grid size-control-lg place-items-center rounded-full text-muted-foreground transition hover:text-foreground">
+                    <ChevronUp className={cn("size-3.5 transition-transform duration-spring ease-spring", pickerOpen && "rotate-180")} />
+                  </button>
+                </Tooltip>
+              )}
+              {isDesktop && pickScreenSource && (
+                <ScreenPicker rootRef={shareRef} onPick={(id) => void pickScreenSource(id)} />
+              )}
+            </div>
             <IconBtn on={filesOpen} label={filesOpen ? "Hide files" : "Files"} keys="F" onClick={toggleFiles} icon={FolderOpen} />
             <span aria-hidden className="mx-1 h-6 w-px bg-border-heavy" />
             </>)}
@@ -452,13 +473,16 @@ function HoldToTalk({ down, up }: { down: () => void; up: () => void }) {
   );
 }
 
-function IconBtn({ on, label, keys, onClick, icon: Icon, danger, onPointerDown, onPointerUp, onPointerLeave, onPointerCancel }: {
+function IconBtn({ on, label, keys, onClick, icon: Icon, danger, menuOpen, onPointerDown, onPointerUp, onPointerLeave, onPointerCancel }: {
   on: boolean; label: string; keys?: string; onClick: () => void; icon: typeof Mic; danger?: boolean;
+  /** Set when the button opens a menu: marks it as the trigger the menu closes back to. */
+  menuOpen?: boolean;
   onPointerDown?: () => void; onPointerUp?: () => void; onPointerLeave?: () => void; onPointerCancel?: () => void;
 }) {
   return (
     <Tooltip label={label} keys={keys}>
       <Button variant="ghost" icon size="lg" onClick={onClick} aria-label={label} aria-pressed={on}
+        {...(menuOpen !== undefined && { "aria-haspopup": "menu" as const, "aria-expanded": menuOpen })}
         {...(onPointerDown && { onPointerDown })} {...(onPointerUp && { onPointerUp })}
         {...(onPointerLeave && { onPointerLeave })} {...(onPointerCancel && { onPointerCancel })}
         className={cn(danger ? "bg-destructive/10 text-danger enabled:hover:text-danger" : on && "bg-foreground/10 text-foreground")}>

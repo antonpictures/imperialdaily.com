@@ -4,7 +4,6 @@ import type { ErrorClass, Mood } from "@companion/shared";
 import type { AgentId, AgentMeta, ElicitationWire, PermissionOption } from "./liveClient";
 import type { CharacterWire } from "@companion/shared";
 import type { TalkMode } from "@companion/flow-store";
-import type { ScreenSource } from "@/lib/platform";
 
 export type LivePhase = "off" | "connecting" | "loading" | "reconnecting" | "idle" | "listening" | "thinking" | "speaking";
 
@@ -76,11 +75,12 @@ interface LiveState {
   // A pending agent elicitation (login URL / input form), one at a time.
   elicitation: ElicitationWire | null;
   typedQueue: TypedDraft[];
-  /** Desktop share picker: sources listed while the user picks which screen or
-   *  window to share; pickScreen resolves the wait (null = dismissed). The
-   *  browser never sets this — its native picker does the job. */
-  screenPicker: ScreenSource[] | null;
-  pickScreen: ((id: string | null) => void) | null;
+  /** Desktop share menu: open while the Share button's screen/window list
+   *  shows. The picker fetches the sources itself when it opens. The browser
+   *  never sets this — its native picker does the job. */
+  screenPickerOpen: boolean;
+  /** The screen currently shared (its desktopCapturer id), for the menu's mark. */
+  sharedSourceId: string | null;
   /** A call with no voice loop: typed turns only, because this browser cannot run
    *  the models (the call says why). No mic, no orb speech, no captions. */
   textOnly: boolean;
@@ -165,8 +165,8 @@ export const useLiveStore = create<LiveState>((set) => ({
   terminals: {},
   elicitation: null,
   typedQueue: [],
-  screenPicker: null,
-  pickScreen: null,
+  screenPickerOpen: false,
+  sharedSourceId: null,
   textOnly: false,
   browserVoice: true,
   mics: [],

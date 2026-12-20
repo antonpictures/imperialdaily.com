@@ -78,17 +78,32 @@ export class CameraCapture {
   }
 
   /** Share a screen / window / tab. `onEnded` fires if the user stops sharing
-   *  from the OS/browser chrome (the "Stop sharing" bar). */
+   *  from the OS/browser chrome (the "Stop sharing" bar). A 4K TV is capped to
+   *  1920×1080: the model samples at most 1600px anyway, so the full panel only
+   *  makes huge frames and a sluggish tile. */
   async startScreen(onEnded?: () => void) {
     // Screens carry small text: a full desktop shrunk to 1100px turns a terminal
     // line into a few pixels, which neither OCR nor the model can read. 1600
     // keeps it legible without making every turn picture enormous.
     this.sampleSize = 1600;
     this.screenMode = true;
-    this.stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 3 } }, audio: false });
+    const capped: MediaTrackConstraints = { frameRate: { ideal: 3 }, width: { max: 1920 }, height: { max: 1080 } };
+    try {
+      this.stream = await navigator.mediaDevices.getDisplayMedia({ video: capped, audio: false });
+    } catch (e) {
+      // An engine that refuses size constraints on display capture still shares.
+      if ((e as Error | null)?.name !== "TypeError") throw e;
+      this.stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 3 } }, audio: false });
+    }
+    const track = this.stream.getVideoTracks()[0];
+    if (track) {
+      // Some builds accept the request and still hand back the native 4K track:
+      // ask the track itself to scale down, best-effort.
+      try { await track.applyConstraints({ width: { max: 1920 }, height: { max: 1080 } }); } catch { /* native size is fine */ }
+    }
     this.video.srcObject = this.stream;
     await this.video.play();
-    this.stream.getVideoTracks()[0]?.addEventListener("ended", () => onEnded?.());
+    track?.addEventListener("ended", () => onEnded?.());
     this.startSampling();
   }
 

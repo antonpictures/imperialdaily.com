@@ -1,66 +1,89 @@
 "use client";
 
-import { useId, useRef } from "react";
-import { Monitor, AppWindow } from "lucide-react";
-import { useShallow } from "zustand/react/shallow";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
+import { AppWindow, Loader2, Monitor, Settings } from "lucide-react";
 import { useLiveStore } from "@/lib/live/liveStore";
 import { usePresence } from "@/lib/usePopIn";
-import { useFocusTrap } from "@/lib/useFocusTrap";
-import { Button, sidePanel } from "@/components/ui";
+import { useMenuKeys } from "@/lib/useMenuKeys";
+import { menuItem, menuLabel, menuPanel, MenuCheck, Button } from "@/components/ui";
+import { listScreenSources, openScreenSettings, type ScreenSource } from "@/lib/platform";
 import { cn } from "@/lib/cn";
 
-/** Desktop share picker: the browser shows its own native picker, but Electron
- *  serves whatever main is told with no UI — so the call asks here instead.
- *  Screens first, then windows; dismissing leaves sharing off. */
-export function ScreenPicker() {
-  const { sources, pick } = useLiveStore(useShallow((s) => ({ sources: s.screenPicker, pick: s.pickScreen })));
-  const rootRef = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-  const mounted = usePresence(rootRef, !!sources);
-  useFocusTrap(rootRef, mounted, () => pick?.(null));
-  if (!mounted || !sources) return null;
-  const screens = sources.filter((s) => s.kind === "screen");
-  const windows = sources.filter((s) => s.kind !== "screen");
-  const choose = (id: string) => pick?.(id);
+/** Desktop share menu, anchored to the Share button: every screen and window
+ *  the shell can hand over, with thumbnails, one click each. The browser keeps
+ *  its own native picker, so this only renders in the desktop app. */
+export function ScreenPicker({ rootRef, onPick }: {
+  /** Wraps the trigger(s) and this panel: a press outside it closes the menu. */
+  rootRef: RefObject<HTMLElement | null>;
+  onPick: (id: string) => void;
+}) {
+  const open = useLiveStore((s) => s.screenPickerOpen);
+  const sharedId = useLiveStore((s) => s.sharedSourceId);
+  const close = useCallback(() => useLiveStore.getState().set({ screenPickerOpen: false }), []);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const mounted = usePresence(panelRef, open);
+  useMenuKeys(rootRef, open, close);
+
+  // Fetched fresh on every open: a window opened a minute ago should be there.
+  const [sources, setSources] = useState<ScreenSource[] | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setSources(null);
+    void listScreenSources().then((s) => { if (live) setSources(s ?? []); });
+    return () => { live = false; };
+  }, [open]);
+
+  if (!mounted) return null;
+  const screens = (sources ?? []).filter((s) => s.kind === "screen");
+  const windows = (sources ?? []).filter((s) => s.kind !== "screen");
+  const row = (s: ScreenSource) => (
+    <button key={s.id} role="menuitemradio" aria-checked={s.id === sharedId}
+      onClick={() => onPick(s.id)}
+      className={cn(menuItem, "text-label", s.id === sharedId ? "text-foreground" : "text-muted-foreground")}>
+      {s.thumbnail
+        ? <img src={s.thumbnail} alt="" className="h-8 w-14 shrink-0 rounded-sm object-cover" />
+        : <span className="grid h-8 w-14 shrink-0 place-items-center rounded-sm bg-foreground/5">
+            {s.kind === "screen" ? <Monitor className="size-4 text-faint" /> : <AppWindow className="size-4 text-faint" />}
+          </span>}
+      <span className="min-w-0 flex-1 truncate">{s.name}</span>
+      {s.current && s.kind === "screen" && <span className="shrink-0 text-micro text-faint">This screen</span>}
+      {s.id === sharedId && <MenuCheck />}
+    </button>
+  );
+
   return (
-    <div ref={rootRef} className="ol-over-settings fixed inset-0 z-modal grid place-items-center scrim px-4">
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId}
-        className={cn(sidePanel(true), "animate-modal-in max-h-[80vh] w-full max-w-lg gap-3 overflow-y-auto p-4")}>
-        <div className="flex items-center justify-between gap-2">
-          <h2 id={titleId} className="text-h3">Share a screen or window</h2>
-          <Button variant="ghost" size="sm" onClick={() => pick?.(null)}>Cancel</Button>
-        </div>
-        {screens.length > 0 && (
-          <section aria-label="Screens">
-            <div className="grid grid-cols-2 gap-2">
-              {screens.map((s) => (
-                <button key={s.id} onClick={() => choose(s.id)}
-                  className="group flex flex-col gap-1 rounded-lg border border-hairline p-2 text-left surface-float hover:border-accent">
-                  {s.thumbnail
-                    ? <img src={s.thumbnail} alt="" className="aspect-video w-full rounded-md object-cover" />
-                    : <span className="grid aspect-video w-full place-items-center rounded-md bg-foreground/5"><Monitor className="size-6 text-faint" /></span>}
-                  <span className="flex items-center gap-1 truncate text-caption"><Monitor className="size-3 shrink-0 text-faint" />{s.name}</span>
-                </button>
-              ))}
-            </div>
-          </section>
+    <div ref={panelRef} role="menu" aria-label="Share a screen or window"
+      className={cn("absolute bottom-full left-0 z-overlay mb-3 w-80 max-w-[calc(100vw-2rem)]", menuPanel)}>
+      <div className="max-h-[min(55vh,24rem)] overflow-y-auto">
+        {sources === null && (
+          <div className="flex items-center gap-2 px-2.5 py-2 text-label text-faint">
+            <Loader2 className="size-4 animate-spin" /> Looking for screens…
+          </div>
         )}
-        {windows.length > 0 && (
-          <section aria-label="Windows">
-            <p className="mb-1 text-micro text-faint">Windows</p>
-            <div className="grid max-h-56 grid-cols-3 gap-2 overflow-y-auto">
-              {windows.map((s) => (
-                <button key={s.id} onClick={() => choose(s.id)} className="group flex flex-col gap-1 rounded-lg border border-hairline p-2 text-left surface-float hover:border-accent">
-                  {s.thumbnail
-                    ? <img src={s.thumbnail} alt="" className="aspect-video w-full rounded-md object-cover" />
-                    : <span className="grid aspect-video w-full place-items-center rounded-md bg-foreground/5"><AppWindow className="size-5 text-faint" /></span>}
-                  <span className="truncate text-micro">{s.name}</span>
-                </button>
-              ))}
-            </div>
-          </section>
+        {sources !== null && screens.length > 0 && (
+          <>
+            <div aria-hidden className={menuLabel}>Screens</div>
+            {screens.map(row)}
+          </>
         )}
-        {sources.length === 0 && <p className="text-body text-faint">No screens or windows found.</p>}
+        {sources !== null && windows.length > 0 && (
+          <>
+            <div aria-hidden className={menuLabel}>Windows</div>
+            {windows.map(row)}
+          </>
+        )}
+        {sources !== null && sources.length === 0 && (
+          <div className="flex flex-col gap-2 px-2.5 py-2">
+            <p className="text-label text-faint">
+              No screens or windows found. macOS hides them until Screen Recording is allowed.
+            </p>
+            <Button variant="ghost" size="sm" className="justify-start" onClick={() => void openScreenSettings()}>
+              <Settings className="size-4" /> Open Screen Recording settings
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );

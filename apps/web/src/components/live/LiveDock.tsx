@@ -27,7 +27,6 @@ import { chatStore } from "@/lib/chatStore";
 import { InCall } from "./InCall";
 import { PermissionPrompt } from "./AgentControls";
 import { ElicitationPrompt } from "./ElicitationPrompt";
-import { ScreenPicker } from "./ScreenPicker";
 import { openliveBridge, setPanelCmdHandler } from "@/lib/live/panelBridge";
 import { useHydrated } from "@/lib/useHydrated";
 import { flattenHistory } from "@/lib/historyList";
@@ -41,7 +40,7 @@ import { CallRow } from "./CallRow";
 // Before it starts, CallStage waits with the orb and names anything the call
 // still needs as a banner — there is no pre-call setup screen.
 export function LiveDock({ chatId, onExit }: { chatId: string; onExit: () => void }) {
-  const { start, startTextOnly, stop, prewarm, toggleMute, toggleCamera, toggleScreen, toggleBlur, getLevels, getBands, refreshDevices, setMic, setCam, answerPermission, sendNow, sendAside, notForYou, pttDown, pttUp, pttCancel } = useLiveSession(chatId);
+  const { start, startTextOnly, stop, prewarm, toggleMute, toggleCamera, toggleScreen, pickScreenSource, openScreenMenu, toggleBlur, getLevels, getBands, refreshDevices, setMic, setCam, answerPermission, sendNow, sendAside, notForYou, pttDown, pttUp, pttCancel } = useLiveSession(chatId);
   // Narrow selector: this component must NOT subscribe to the hot per-chunk
   // fields (captions, toolStatus, todos, usage, terminals) — InCall and
   // TranscriptPanel own those. Whole-store destructuring made the entire call
@@ -232,13 +231,12 @@ export function LiveDock({ chatId, onExit }: { chatId: string; onExit: () => voi
       {active && (
         <InCall chatId={chatId} phase={phase} muted={muted} cameraOn={cameraOn} screenOn={screenOn} pttDown={pttDown} pttUp={pttUp}
           cameraStream={cameraStream} screenStream={screenStream} error={error}
-          toggleMute={toggleMute} toggleCamera={toggleCamera} toggleScreen={toggleScreen} toggleBlur={toggleBlur}
+          toggleMute={toggleMute} toggleCamera={toggleCamera} toggleScreen={toggleScreen} pickScreenSource={pickScreenSource} openScreenMenu={openScreenMenu} toggleBlur={toggleBlur}
           setMic={(id) => void setMic(id)} setCam={setCam}
           getLevels={getLevels} getBands={getBands} onEnd={() => end()} sendNow={sendNow} sendAside={sendAside} notForYou={notForYou} />
       )}
       {active && <PermissionPrompt answerPermission={answerPermission} />}
       {active && <ElicitationPrompt />}
-      {active && <ScreenPicker />}
     </>
   );
 }
