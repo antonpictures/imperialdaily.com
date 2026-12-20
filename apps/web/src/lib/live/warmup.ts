@@ -3,6 +3,7 @@
 import { listNativeEngines, loadModels, modelsCached, modelsReady, probeWebGPU } from "./models";
 import { DEFAULT_PIPELINE_CONFIG, nativeFirst, seedPipelineEngines } from "./pipelineConfig";
 import { useVoicePrefs } from "../prefs";
+import { openOwnMic } from "./devices";
 import { log } from "@/lib/log";
 
 // Warm the voice stack in the background right after launch so the FIRST call
@@ -45,7 +46,7 @@ async function run(): Promise<void> {
     const perm = await navigator.permissions?.query?.({ name: "microphone" as PermissionName }).catch(() => null);
     if (perm?.state === "granted") {
       try {
-        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const s = await openOwnMic();
         setTimeout(() => s.getTracks().forEach((t) => t.stop()), 250);
       } catch { /* device busy — the call will grab it */ }
     }

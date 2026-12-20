@@ -11,7 +11,7 @@ import { confirmMicGone, micMissing } from "./micFallback";
 import { LiveClient, type AgentId, type AgentMeta } from "./liveClient";
 import { CameraCapture } from "./cameraCapture";
 import { AudioPlayer } from "./audioPlayback";
-import { deviceOptions } from "./devices";
+import { deviceOptions, micOptions, openOwnMic } from "./devices";
 import { VoiceEngine, type EnginePhase } from "./voiceEngine";
 import { loadPipelineConfig } from "./pipelineConfig";
 import { resolveSpeakerVoice } from "./voiceEngine";
@@ -788,12 +788,7 @@ export function useLiveSession(chatId: string) {
       // 2. Mic: the device chosen when the engine opens it (for the call
       //    hands-free, for each hold in push to talk) + browser AEC (so the agent's
       //    own voice is cancelled from the mic and can't self-trigger barge-in).
-      const openMic = () => {
-        const audio: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-        const micId = useLiveStore.getState().micId;
-        if (micId) audio.deviceId = { exact: micId };
-        return navigator.mediaDevices.getUserMedia({ audio });
-      };
+      const openMic = () => openOwnMic(useLiveStore.getState().micId);
 
       // 3. Voice engine.
       const eng = new VoiceEngine({
@@ -1116,7 +1111,7 @@ export function useLiveSession(chatId: string) {
     try {
       const devs = await navigator.mediaDevices.enumerateDevices();
       set({
-        mics: deviceOptions(devs, "audioinput"),
+        mics: micOptions(devs),
         cams: deviceOptions(devs, "videoinput"),
       });
     } catch { /* enumerate not available */ }

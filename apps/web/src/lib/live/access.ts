@@ -6,6 +6,7 @@
 // desktop app's Screen Recording TCC grant is the bridge's own flow).
 
 import { useCallback, useEffect, useState } from "react";
+import { openOwnMic, usesBuiltinMicOnly } from "./devices";
 
 export type AccessState = "granted" | "prompt" | "denied" | "unknown";
 
@@ -51,12 +52,20 @@ export function useAccessStatus(): AccessStatus {
   return status;
 }
 
-/** Ask for mic + camera in one prompt and release the tracks at once — the
- *  grant and the named devices are the point, not a stream. Resolves true
- *  only when both opened. In the desktop app the same call rides Electron's
- *  own permission handling. */
+/** Ask for mic + camera and release the tracks at once — the grant and the
+ *  named devices are the point, not a stream. On a Mac the mic goes through
+ *  the built-in-only path so the OS default (an iPhone mic) is never opened;
+ *  the camera asks separately. Resolves true only when both opened. In the
+ *  desktop app the same call rides Electron's own permission handling. */
 export async function requestAccess(): Promise<boolean> {
   try {
+    if (usesBuiltinMicOnly()) {
+      const mic = await openOwnMic();
+      mic.getTracks().forEach((t) => t.stop());
+      const cam = await navigator.mediaDevices.getUserMedia({ video: true });
+      cam.getTracks().forEach((t) => t.stop());
+      return true;
+    }
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
     stream.getTracks().forEach((t) => t.stop());
     return true;
