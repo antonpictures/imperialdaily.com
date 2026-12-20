@@ -30,6 +30,18 @@ function widePath(): string {
   return [...new Set([...extra, ...cur])].join(":");
 }
 
+/** The Python on the widened PATH, in its order - Homebrew's or /usr/local's
+ *  (which carry Pillow and numpy) before Apple's bare one. Spawning by name
+ *  would consult the app's own thin PATH instead, which is how a render ends
+ *  up on a Python without Pillow. */
+function findPython(): string {
+  for (const dir of widePath().split(":")) {
+    const p = join(dir, "python3");
+    if (existsSync(p)) return p;
+  }
+  return "python3";
+}
+
 const ASPECTS = ["16:9", "9:16", "1:1", "4:5"] as const;
 const STYLES = ["auto", "trailer", "reel", "music-video", "recap", "talking-head", "explainer"] as const;
 const MAX_SECONDS = 180;
@@ -38,16 +50,17 @@ const RENDER_TIMEOUT_MS = 10 * 60_000;
 type Args = { folder: string; brief: string; style?: (typeof STYLES)[number]; durationSec?: number; aspect?: (typeof ASPECTS)[number]; title?: string; music?: string };
 type Details = { file: { url: string; name: string; bytes: number; mime: string } } | null;
 
-/** The folder must be inside what this session may already reach - the same
+/** The path must be inside what this session may already reach - the same
  *  fence the file tools use - never an arbitrary path from a model. */
-function fencedFolder(ctx: ToolCtx, raw: string): string | null {
+function fencedPath(ctx: ToolCtx, raw: string, want: "dir" | "file"): string | null {
   try {
-    const folder = realpathSync(resolve(raw));
-    if (!statSync(folder).isDirectory()) return null;
+    const target = realpathSync(resolve(raw));
+    const st = statSync(target);
+    if (want === "dir" ? !st.isDirectory() : !st.isFile()) return null;
     const rootRaw = ctx.fence?.()?.trim() || ctx.workspace?.()?.trim() || homedir();
     const root = realpathSync(resolve(rootRaw));
-    if (folder !== root && !folder.startsWith(root + sep)) return null;
-    return folder;
+    if (target !== root && !target.startsWith(root + sep)) return null;
+    return target;
   } catch {
     return null;
   }
@@ -81,7 +94,7 @@ export const editVideo: Tool<Args, Details> = {
   ],
   async execute(args, ctx) {
     if (isHostedProfile() && ctx.owner !== LOCAL_OWNER) return text("Only the owner's account can edit video on the hosted site.");
-    const folder = fencedFolder(ctx, String(args.folder ?? ""));
+    const folder = fencedPath(ctx, String(args.folder ?? ""), "dir");
     if (!folder) return text("I can't reach that folder. Give me an absolute path to a folder of footage inside your files, and I'll edit it there.");
     const engine = videoEngine();
     if (!engine) return text("The video-edit engine isn't installed in this build, so I can't render video here.");
@@ -94,7 +107,7 @@ export const editVideo: Tool<Args, Details> = {
     const argv = [engine, "auto", folder, "--brief", brief, "--style", style, "--duration", String(duration), "--aspect", aspect, "--fast"];
     if (args.title?.trim()) argv.push("--title", args.title.trim());
     if (music) {
-      const m = fencedFolder(ctx, music);
+      const m = fencedPath(ctx, music, "file");
       if (!m) return text("I can't reach that music file. It has to be an absolute path inside your files.");
       argv.push("--music", m);
     }
