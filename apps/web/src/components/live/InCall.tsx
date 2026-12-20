@@ -271,7 +271,7 @@ export function InCall(props: InCallProps) {
           {/* Two rows, so a full call bar never crowds: who is on the call
               (and Add) above, the controls below. */}
           <div data-tour={tour ? "controls" : undefined} role="toolbar" aria-label="Call controls"
-            className="flex max-w-full flex-col items-center gap-1.5 rounded-xl border border-hairline p-1.5 shadow-pop surface-float">
+            className="relative flex max-w-full flex-col items-center gap-1.5 rounded-xl border border-hairline p-1.5 shadow-pop surface-float [&:has([role=menu])]:z-overlay">
             <div className="flex max-w-full items-center gap-1.5">
               <ParticipantsBar />
               {/* The call line is switchable mid-call, desktop and website
