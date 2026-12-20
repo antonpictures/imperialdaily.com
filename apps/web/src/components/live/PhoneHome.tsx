@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, MessagesSquare, Mic, Phone, RotateCcw, Search, Settings2 } from "lucide-react";
+import { ChevronRight, Download, MessagesSquare, Mic, Phone, RotateCcw, Search, Settings2 } from "lucide-react";
 import type { HistoryChat } from "@companion/shared";
 import { api } from "@/lib/api";
 import { SETTINGS_KEYS } from "@/lib/platform";
@@ -23,6 +23,7 @@ import { HomeModelPill } from "./AgentBar";
 import { CallRow } from "./CallRow";
 import { CharacterTicker } from "./CharacterTicker";
 import { isHosted } from "@/lib/hosted";
+import { downloadUrl } from "@/lib/download";
 import { isDesktop } from "@/lib/platform";
 import { PowerPill } from "@/components/flow/PowerPill";
 import { REPO_URL } from "@/lib/repo";
@@ -338,11 +339,17 @@ export function PhoneHome({ version, onNewCall, onOpenSettings }: {
         )}
       </section>
 
-      <footer className="mt-auto flex shrink-0 items-center justify-center pt-10 text-caption text-faint">
+      <footer className="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-10 text-caption text-faint">
         <span>
           <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-title font-bold text-accent underline-offset-4 hover:underline"><span>Install </span><span className="text-success">your</span> <span className="text-destructive">#SIFTA</span> <span className="text-sifta-yellow">node</span></a>
           {version ? ` · v${version}` : "."}
         </span>
+        {/* The download, at the footer's right edge on every screen: the
+            releases page (or the deployment's own URL) holds every build. */}
+        <a href={downloadUrl()} target="_blank" rel="noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-label font-medium text-muted-strong transition hover:bg-arc-soft hover:text-foreground">
+          <Download className="size-3.5" aria-hidden /> Download the app
+        </a>
       </footer>
     </div>
   );
