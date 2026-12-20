@@ -87,7 +87,10 @@ its own gets an automatic one.
 - **Edits video.** Point a character at a folder of footage and a brief; the
   `video-edit` skill and its local ffmpeg engine cut, title, score and check a
   finished video, and `edit_video` hands it back as a downloadable file with an
-  inline player (`docs/VIDEO.md`).
+  inline player (`docs/VIDEO.md`). The `one-shot-video` skill takes a whole
+  request at once - "make a video about Skydive, footage in my Videos folder,
+  storyboard in the Space Jason and I share" - resolves the named places, follows
+  the storyboard and renders it.
 - **Has a face.** Her face in the orb is a fitted 3D head: it mouths her words
   as she speaks, blinks, wears the call's mood, and looks at you. Radius, Jeff's
   Inception, Codex Altman Free, The Octocat, SpaceX Free, Carlton Free, Maria

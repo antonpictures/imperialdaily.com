@@ -24,6 +24,11 @@ credits, and the original files are never touched.
 If you have neither a shell nor the tool, say so plainly and offer to write
 the edit plan and caption text instead.
 
+A request that names places in ordinary words instead of a folder ("footage
+in my Videos folder, storyboard in the Space Jason and I share") is the
+one-shot-video skill's job: read it, resolve the places with its locator,
+then edit here with `--storyboard`.
+
 ## The workflow
 
 1. **Get the brief straight.** What is the video for, how long, and where
@@ -74,6 +79,10 @@ python3 .../scripts/ve.py analyze "<folder>" --transcribe
 
 # one command: plan from the brief and render (writes plan.json + mp4 + qa)
 python3 .../scripts/ve.py auto "<folder>" --brief "60s trailer for Imperial Daily, all characters, end on imperialdaily.com" --style trailer --duration 60
+
+# follow a storyboard (md/txt/json): shot order, lengths, title cards, exact clips
+python3 .../scripts/ve.py auto "<folder>" --brief "Skydive" --storyboard "<storyboard.md>"
+python3 .../scripts/ve.py storyboard "<storyboard.md>"   # what the engine reads
 
 # or write your own edit decision list as plan.json (see references) and render it
 python3 .../scripts/ve.py render "<folder>/out/<project>/plan.json"

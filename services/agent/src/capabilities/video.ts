@@ -47,7 +47,7 @@ const STYLES = ["auto", "trailer", "reel", "music-video", "recap", "talking-head
 const MAX_SECONDS = 180;
 const RENDER_TIMEOUT_MS = 10 * 60_000;
 
-type Args = { folder: string; brief: string; style?: (typeof STYLES)[number]; durationSec?: number; aspect?: (typeof ASPECTS)[number]; title?: string; music?: string };
+type Args = { folder: string; brief: string; style?: (typeof STYLES)[number]; durationSec?: number; aspect?: (typeof ASPECTS)[number]; title?: string; music?: string; storyboard?: string };
 type Details = { file: { url: string; name: string; bytes: number; mime: string } } | null;
 
 /** The path must be inside what this session may already reach - the same
@@ -80,6 +80,7 @@ export const editVideo: Tool<Args, Details> = {
       aspect: { type: "string", enum: [...ASPECTS], description: "Frame shape: 16:9 (default), 9:16 for shorts/reels, 1:1, 4:5." },
       title: { type: "string", description: "Name of the piece, shown on the end card and used in the file name." },
       music: { type: "string", description: "Absolute path to a music file to use instead of the generated score. Optional." },
+      storyboard: { type: "string", description: "Absolute path to a storyboard the edit should follow (md, txt or json: shot order, lengths, title cards, exact clips). Optional; without it the brief alone plans the edit." },
     },
     required: ["folder", "brief"],
     additionalProperties: false,
@@ -89,6 +90,7 @@ export const editVideo: Tool<Args, Details> = {
   available: (s) => !isHostedProfile() || s.owner === LOCAL_OWNER,
   promptGuidelines: [
     "`edit_video`: when they hand you a folder of footage and say edit it, cut it, make a trailer/reel/recap - call this with the folder and their brief, then tell them the video is rendering (it takes a minute or two) and stop. The finished file comes back as a download card.",
+    "One-shot requests (\"Create a video about Skydive, footage in my Videos folder, storyboard in the Space Jason and I share\") follow the one-shot-video skill: locate the footage folder and the storyboard first, then call this ONCE with the brief, the storyboard path, and no duration when the storyboard has its own total. If a named place cannot be found, say exactly what you searched and ask one short question - never invent a path.",
     "Write the brief like a director: what it is for, the feeling, must-haves (\"show all characters\", \"end on the URL\"), length and shape. Do not paste the raw request.",
     "This is for FOOTAGE IN A FOLDER on this machine. If they mean a single file they already have, or a video from the web, ask for the folder or use the web tools first.",
   ],
@@ -100,18 +102,25 @@ export const editVideo: Tool<Args, Details> = {
     if (!engine) return text("The video-edit engine isn't installed in this build, so I can't render video here.");
     const brief = String(args.brief ?? "").trim();
     if (!brief) return text("Tell me what the video should be - a one-line brief is enough.");
-    const duration = Math.max(5, Math.min(MAX_SECONDS, Number(args.durationSec) || 60));
+    const duration = args.durationSec === undefined ? null : Math.max(5, Math.min(MAX_SECONDS, Number(args.durationSec) || 60));
     const style = (STYLES as readonly string[]).includes(String(args.style)) ? String(args.style) : "auto";
     const aspect = (ASPECTS as readonly string[]).includes(String(args.aspect)) ? String(args.aspect) : "16:9";
     const music = String(args.music ?? "").trim();
-    const argv = [engine, "auto", folder, "--brief", brief, "--style", style, "--duration", String(duration), "--aspect", aspect, "--fast"];
+    const argv = [engine, "auto", folder, "--brief", brief, "--style", style, "--aspect", aspect, "--fast"];
+    // No duration named: the storyboard's own total (or the engine's 60s) rules.
+    if (duration !== null) argv.push("--duration", String(duration));
     if (args.title?.trim()) argv.push("--title", args.title.trim());
+    if (args.storyboard?.trim()) {
+      const sb = fencedPath(ctx, args.storyboard.trim(), "file");
+      if (!sb) return text("I can't reach that storyboard file. Give me an absolute path inside your files.");
+      argv.push("--storyboard", sb);
+    }
     if (music) {
       const m = fencedPath(ctx, music, "file");
       if (!m) return text("I can't reach that music file. It has to be an absolute path inside your files.");
       argv.push("--music", m);
     }
-    await ctx.emit?.({ type: "status", text: `Editing the footage into a ${duration}s ${aspect} video - this takes a minute or two.` });
+    await ctx.emit?.({ type: "status", text: `Editing the footage into a ${duration ? `${duration}s` : ""} ${aspect} video - this takes a minute or two.` });
     const child = spawn(findPython(), argv, { cwd: folder, env: { ...process.env, PATH: widePath() }, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";

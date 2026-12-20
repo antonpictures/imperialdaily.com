@@ -2,7 +2,7 @@
 // The render itself is exercised by the video-edit engine's own smoke test;
 // here we pin who may call it and which folders it may touch, without
 // spawning anything.
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -72,6 +72,13 @@ describe("which folders it may touch", () => {
     const music = join(outside, "track.mp3");
     const r = await editVideo.execute({ folder: inside, brief: "a trailer", music }, ctx());
     expect(said(r)).toMatch(/can't reach that music file/);
+  });
+
+  it("refuses a storyboard outside the fence", async () => {
+    const storyboard = join(outside, "storyboard.md");
+    writeFileSync(storyboard, "# Skydive\n");
+    const r = await editVideo.execute({ folder: inside, brief: "a trailer", storyboard }, ctx());
+    expect(said(r)).toMatch(/can't reach that storyboard file/);
   });
 
   it("asks for a brief before doing any work", async () => {

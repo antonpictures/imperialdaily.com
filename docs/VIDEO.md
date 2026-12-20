@@ -92,9 +92,43 @@ along:
 ## The tool
 
 `edit_video` takes `folder`, `brief` and optional `style`, `durationSec`,
-`aspect`, `title`, `music`. It runs `ve.py auto --fast` in the folder and
-publishes the MP4 (up to 500 MB) into the owner's outbox, so the reply shows
-a download card with an inline player.
+`aspect`, `title`, `music`, `storyboard`. It runs `ve.py auto --fast` in the
+folder and publishes the MP4 (up to 500 MB) into the owner's outbox, so the
+reply shows a download card with an inline player.
+
+## One-shot requests and storyboards
+
+A request can name places in ordinary words instead of paths:
+
+> Create a video using the One Shot Video skill. The video is about Skydive.
+> You can find the footage in my Videos folder and the storyboard in the
+> Space that Jason and I share.
+
+The **one-shot-video skill** (`services/agent/skills/one-shot-video/`) is the
+playbook, and its locator resolves the words against the real filesystem -
+`~/Videos` (and `~/Movies`), cloud drives and shared folders for a "Space",
+the workspace, and folders named after the people mentioned:
+
+```sh
+python3 services/agent/skills/one-shot-video/scripts/one_shot.py locate "<request>" --workspace "<folder>"
+# then one call, storyboard included:
+python3 services/agent/skills/one-shot-video/scripts/one_shot.py build "<request>" --workspace "<folder>"
+```
+
+It never invents a path: an unresolved place is printed with what was
+searched, so the agent asks one short question instead of editing the wrong
+folder.
+
+A storyboard is optional structure for `auto` (`--storyboard FILE`). It can be
+Markdown/text (`# Title`, `TOTAL: 45s`, one beat per line with `0:04-0:08` or
+`(2.5s)` lengths, `CARD:` for a title card) or JSON
+(`{"title", "duration", "shots": [{"text", "dur", "src", "in", "out", "card"}]}`).
+Beats are laid out in order and take their stated lengths; a beat naming
+`src`+`in`+`out` uses exactly that piece. Without a length the beats share the
+body evenly, the remaining time is filled from the best footage windows, and
+the storyboard's own `TOTAL`/`duration` sets the video's length when no length
+was asked. `ve.py storyboard FILE` prints what the engine reads. Details:
+`services/agent/skills/one-shot-video/references/storyboard.md`.
 
 Who can call it:
 

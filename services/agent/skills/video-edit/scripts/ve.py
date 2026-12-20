@@ -9,7 +9,8 @@ Commands
   probe   PATH...                what each file is, as JSON
   analyze FOLDER [--out DIR]     shots, energy, beats, contact sheets, transcript
   render  PLAN.json [--out DIR]  render a written edit decision list
-  auto    FOLDER --brief "..."   plan an edit from the footage and render it
+  auto    FOLDER [--brief "..."] [--storyboard FILE]  plan an edit and render it
+  storyboard FILE               a storyboard as the structure auto reads
   qa      VIDEO                  duration, loudness, sampled frames, verdict
 
 Only the footage is read; everything is written under <folder>/out/ (or --out).
@@ -776,6 +777,90 @@ def analyze(folder: str, out_dir: str | None = None, transcribe_all: bool = Fals
 
 TRAILER_HOOKS = ["SOMETHING IS HAPPENING.", "THIS IS NOT A CHATBOT.", "MEET THE DESK."]
 
+# --------------------------------------------------------------------------
+# storyboard
+
+def _mmss(x: str) -> float:
+    parts = x.strip().split(":")
+    try:
+        sec = 0.0
+        for p in parts:
+            sec = sec * 60 + float(p)
+        return sec
+    except ValueError:
+        return 0.0
+
+def parse_storyboard(path: str) -> dict:
+    """A storyboard as structure, never invented: title, total and ordered beats.
+
+    JSON: {"title": "...", "duration": 42, "shots": [{"text": "...", "dur": 3,
+    "src": "...", "in": 0, "out": 3, "card": true}]} (shots/beats/scenes).
+    Text or Markdown: `# Title` is the title, `TOTAL: 42s` the length, and each
+    other non-empty line is one beat (bullets and numbering stripped). A
+    leading range `0:04-0:08` or a `(2.5s)` sets its length; a beat that starts
+    `CARD:` or `TITLE:` becomes a title card. Unreadable input returns {}.
+    """
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return {}
+    beats: list[dict] = []
+    title = None
+    total = None
+    if path.lower().endswith(".json"):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return {}
+        shots = data.get("shots") or data.get("beats") or data.get("scenes") or []
+        for s in shots:
+            if isinstance(s, str):
+                s = {"text": s}
+            if not isinstance(s, dict):
+                continue
+            b = {
+                "text": str(s.get("text") or s.get("shot") or s.get("description") or s.get("action") or s.get("caption") or "").strip(),
+                "dur": float(s.get("dur") or s.get("duration") or 0) or None,
+                "src": s.get("src") or s.get("file"),
+                "in": s.get("in"),
+                "out": s.get("out"),
+                "card": bool(s.get("card") or s.get("title")),
+            }
+            if b["text"] or b["src"]:
+                beats.append(b)
+        return {"title": data.get("title") or data.get("name"), "duration": data.get("duration") or data.get("total"), "beats": beats}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("```"):
+            continue
+        if line.startswith("#"):
+            if title is None:
+                title = line.lstrip("# ").strip() or None
+            continue
+        m = re.match(r"(?i)^total\s*[:=]\s*([\d.]+)\s*(?:s|sec|seconds)?", line)
+        if m:
+            total = float(m.group(1))
+            continue
+        body = re.sub(r"^[-*\u2022]\s*|^\d+[.)]\s*", "", line)
+        dur = None
+        r = re.match(r"^\[?(\d+:\d{2}(?:\.\d+)?)\s*[-\u2013\u2014]\s*(\d+:\d{2}(?:\.\d+)?)\]?\s*[:\u2013-]?\s*", body)
+        if r:
+            dur = max(0.5, _mmss(r.group(2)) - _mmss(r.group(1)))
+            body = body[r.end():]
+        if dur is None:
+            d = re.search(r"\((\d+(?:\.\d+)?)\s*(?:s|sec|seconds)\)", body, re.I)
+            if d:
+                dur = float(d.group(1))
+                body = (body[:d.start()] + body[d.end():]).strip()
+        if not body:
+            continue
+        card = bool(re.match(r"^(card|title)\s*:", body, re.I))
+        if card:
+            body = re.sub(r"^(card|title)\s*:\s*", "", body, flags=re.I)
+        beats.append({"text": body, "dur": dur, "card": card})
+    return {"title": title, "duration": total, "beats": beats}
+
 def pick_windows(info: dict, count: int, min_len: float = 1.0, max_len: float = 3.0, rng: random.Random | None = None) -> list[dict]:
     """Split a file into shot windows and rank them by audio energy."""
     rng = rng or random.Random(1)
@@ -795,9 +880,14 @@ def pick_windows(info: dict, count: int, min_len: float = 1.0, max_len: float = 
             wins.append({"src": info["path"], "in": round(start, 2), "out": round(start + take, 2), "energy": e})
     return wins
 
-def build_auto_plan(folder: str, brief: str, style: str = "trailer", duration: float = 60,
+def build_auto_plan(folder: str, brief: str, style: str = "trailer", duration: float | None = None,
                     aspect: str = "16:9", title: str | None = None, music: str | None = None,
-                    seed: int = 1, cast: list[dict] | None = None) -> dict:
+                    seed: int = 1, cast: list[dict] | None = None, storyboard: dict | None = None) -> dict:
+    sb = storyboard or {}
+    title = title or sb.get("title")
+    if duration is None:
+        duration = float(sb.get("duration") or 60)
+    beats = [b for b in (sb.get("beats") or []) if b.get("text") or b.get("src")]
     files = [probe_one(f) for f in media_files(folder, "v")]
     if not files:
         die(f"no video files in {folder}")
@@ -812,11 +902,40 @@ def build_auto_plan(folder: str, brief: str, style: str = "trailer", duration: f
     rng.shuffle(pool[: max(12, len(pool) // 2)])
     # timeline budget
     hook = min(3.5, duration * 0.1)
-    end_dur = min(7.0, duration * 0.12)
+    end_dur = min(7.0, max(2.5, duration * 0.12))
     body = duration - hook - end_dur
-    segments = [{"kind": "card", "style": "hook", "lines": [TRAILER_HOOKS[0]], "dur": hook, "at": 0}]
+    segments = [{"kind": "card", "style": "hook", "lines": [(title or TRAILER_HOOKS[0]).upper() if beats else TRAILER_HOOKS[0]], "dur": hook, "at": 0}]
     cards: list[dict] = []
     at = hook
+    if beats:
+        # The storyboard is the structure: one beat after another, its length
+        # when it gave one (a range, (2.5s), or dur), else an equal share.
+        weights = [float(b.get("dur") or 0) or 1.0 for b in beats]
+        total_w = sum(weights)
+        for bi, b in enumerate(beats):
+            share = body * weights[bi] / total_w
+            if share < 0.3:
+                continue
+            if b.get("card"):
+                segments.append({"kind": "card", "style": "plain", "lines": [b["text"]], "dur": round(share, 2), "at": round(at, 3)})
+                at += share
+                continue
+            if b.get("src") and b.get("in") is not None and b.get("out") is not None:
+                src = str(b["src"])
+                if not os.path.isabs(src):
+                    src = os.path.join(folder, src)
+                seg = {"kind": "clip", "src": src, "in": float(b["in"]), "out": float(b["out"]),
+                       "at": round(at, 3), "zoom": 1.04, "focus": [0.5, 0.45],
+                       "grade": "warm" if bi % 2 else "none", "vignette": True}
+            else:
+                win = pool[bi % len(pool)]
+                ln = min(win["out"] - win["in"], share)
+                seg = {"kind": "clip", "src": win["src"], "in": win["in"], "out": round(win["in"] + ln, 2),
+                       "at": round(at, 3), "zoom": round(rng.uniform(1.02, 1.14), 3),
+                       "focus": [round(rng.uniform(0.38, 0.62), 3), round(rng.uniform(0.32, 0.5), 3)],
+                       "grade": "warm" if bi % 3 else "cool", "grain": False, "vignette": True}
+            segments.append(seg)
+            at += seg_dur(seg)
     i = 0
     while at < hook + body - 0.2 and i < len(pool):
         win = pool[i % len(pool)]
@@ -834,9 +953,12 @@ def build_auto_plan(folder: str, brief: str, style: str = "trailer", duration: f
     if at < end_at:
         segments.append({"kind": "black", "dur": end_at - at, "at": at})
     lines = [title or (brief.strip().split(".")[0][:48].upper() or "IMPERIAL DAILY")]
+    sub = brief.strip()[:90]
+    if title and sub.lower() == title.lower():
+        sub = ""
     # The end card is a segment, not a plan field: only segments render.
     segments.append({"kind": "card", "style": "end", "lines": lines,
-                     "sub": brief.strip()[:90], "dur": duration - end_at, "at": end_at})
+                     "sub": sub, "dur": duration - end_at, "at": end_at})
     plan = {
         "version": 1, "name": title or "auto-edit", "style": style, "aspect": aspect,
         "width": w, "height": h, "fps": fps, "duration": duration, "source": os.path.abspath(folder),
@@ -911,16 +1033,21 @@ def main(argv: list[str]) -> int:
 
     p = sub.add_parser("auto")
     p.add_argument("folder")
-    p.add_argument("--brief", required=True)
+    p.add_argument("--brief", default="")
     p.add_argument("--style", default="trailer")
-    p.add_argument("--duration", type=float, default=60)
+    p.add_argument("--duration", type=float, default=None,
+                   help="seconds; the storyboard's own total when omitted")
     p.add_argument("--aspect", default="16:9")
     p.add_argument("--title")
     p.add_argument("--music")
+    p.add_argument("--storyboard", help="a storyboard (md/txt/json): shot order, lengths, title cards, exact clips")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--out")
     p.add_argument("--fast", action="store_true")
     p.add_argument("--plan-only", action="store_true")
+
+    p = sub.add_parser("storyboard")
+    p.add_argument("path", help="a storyboard (md/txt/json), printed as the structure auto reads")
 
     p = sub.add_parser("qa")
     p.add_argument("video")
@@ -935,8 +1062,13 @@ def main(argv: list[str]) -> int:
         out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.plan)), "render")
         print(json.dumps(render_plan(plan, out, a.fast, a.preview), indent=1))
     elif a.cmd == "auto":
-        plan = build_auto_plan(a.folder, a.brief, a.style, a.duration, a.aspect, a.title, a.music, a.seed)
-        out = a.out or os.path.join(a.folder, "out", re.sub(r"[^a-z0-9]+", "-", (a.title or "edit").lower()).strip("-"))
+        sb = parse_storyboard(a.storyboard) if a.storyboard else None
+        if a.storyboard and sb:
+            log(f"storyboard: {len(sb.get('beats') or [])} beat(s)"
+                + (f", {sb['duration']:.0f}s" if sb.get("duration") else ""))
+        brief = a.brief or (sb or {}).get("title") or "a short video"
+        plan = build_auto_plan(a.folder, brief, a.style, a.duration, a.aspect, a.title, a.music, a.seed, storyboard=sb)
+        out = a.out or os.path.join(a.folder, "out", re.sub(r"[^a-z0-9]+", "-", (a.title or plan.get("name") or "edit").lower()).strip("-"))
         os.makedirs(out, exist_ok=True)
         plan_path = os.path.join(out, "plan.json")
         with open(plan_path, "w", encoding="utf-8") as f:
@@ -946,6 +1078,8 @@ def main(argv: list[str]) -> int:
             print(json.dumps({"plan": plan_path}))
             return 0
         print(json.dumps(render_plan(plan, out, a.fast), indent=1))
+    elif a.cmd == "storyboard":
+        print(json.dumps(parse_storyboard(a.path), indent=1))
     elif a.cmd == "qa":
         print(json.dumps(qa_report(a.video), indent=1))
     return 0
