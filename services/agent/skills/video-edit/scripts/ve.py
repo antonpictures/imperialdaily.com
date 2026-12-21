@@ -11,6 +11,7 @@ Commands
   render  PLAN.json [--out DIR]  render a written edit decision list
   auto    FOLDER [--brief "..."] [--storyboard FILE]  plan an edit and render it
   storyboard FILE               a storyboard as the structure auto reads
+  clips   FOLDER [--per-file 5]  the best vertical shorts from each long video, + .txt descriptions
   qa      VIDEO                  duration, loudness, sampled frames, verdict
 
 Only the footage is read; everything is written under <folder>/out/ (or --out).
@@ -970,6 +971,555 @@ def build_auto_plan(folder: str, brief: str, style: str = "trailer", duration: f
                               "lines": [c["name"] for c in cast][:5], "sub": "THE CAST"})
     return plan
 
+
+# --------------------------------------------------------------------------
+# clips: the 5 best vertical shorts from each long video
+
+CLIP_HOOKS = (
+    "secret", "nobody", "everyone", "never", "always", "free", "money", "killed", "deleted",
+    "banned", "punished", "illegal", "worst", "best", "biggest", "mistake", "truth", "lie",
+    "why", "how", "what happens", "scam", "fake", "shocking", "exposed", "insane", "crazy",
+    "built", "million", "thousand", "algorithm", "actually", "really", "listen", "wait",
+    "stop", "turns out", "here's", "here is", "don't", "you won't", "gone", "ads", "blocker",
+    "character.ai", "ai", "goblins", "promise", "testing", "experiment", "secretly", "nobody",
+    "breaking", "deleted", "without", "version", "better", "worse", "change", "money",
+)
+
+def _sec_of(ts: str) -> float:
+    parts = ts.strip().replace(",", ".").split(":")
+    try:
+        sec = 0.0
+        for x in parts:
+            sec = sec * 60 + float(x)
+        return sec
+    except ValueError:
+        return 0.0
+
+def parse_transcript(path: str) -> list[dict]:
+    """Cues from an SRT-style transcript: `h:mm:ss.mmm,h:mm:ss.mmm` then text lines."""
+    try:
+        raw = open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return []
+    cues: list[dict] = []
+    lines = raw.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        m = re.match(r"^(\d+:\d{2}:\d{2}(?:[.,]\d+)?|\d+:\d{2})\s*[-,]\s*(\d+:\d{2}:\d{2}(?:[.,]\d+)?|\d+:\d{2})\s*$", line)
+        if m:
+            a, b = _sec_of(m.group(1)), _sec_of(m.group(2))
+            i += 1
+            buf = []
+            while i < len(lines) and lines[i].strip() and not re.match(r"^(\d+:\d{2}:\d{2}(?:[.,]\d+)?|\d+:\d{2})\s*[-,]\s*(\d+:\d{2}:\d{2}(?:[.,]\d+)?|\d+:\d{2})\s*$", lines[i].strip()):
+                buf.append(lines[i].strip())
+                i += 1
+            txt = re.sub(r"\s+", " ", " ".join(buf)).strip()
+            txt = re.sub(r"\[[^\]]*\]", " ", txt)
+            txt = re.sub(r"\((?:music|applause|laughter)[^)]*\)", " ", txt, flags=re.I)
+            txt = re.sub(r"\s+", " ", txt).strip()
+            if b > a and re.search(r"[A-Za-z0-9]", txt):
+                cues.append({"start": a, "end": min(b, a + 20.0), "text": txt})
+        else:
+            i += 1
+    cues.sort(key=lambda c: c["start"])
+    return cues
+
+def _norm_name(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+def transcript_for(video: str, all_texts: list[str], used: set[str]) -> str | None:
+    """The text sidecar beside a video, matched tolerantly (names differ in a ? or =)."""
+    import difflib
+    base = os.path.splitext(os.path.basename(video))[0]
+    stem = _norm_name(base)
+    best, best_score = None, 0.0
+    for cand in all_texts:
+        if not os.path.isfile(cand) or cand in used:
+            continue
+        try:
+            with open(cand, "rb") as f:
+                head = f.read(4096)
+        except OSError:
+            continue
+        if b"\x00" in head:
+            continue
+        cbase = os.path.basename(cand)
+        cext = os.path.splitext(cbase)[1].lower()
+        cstem = _norm_name(os.path.splitext(cbase)[0] if cext in (".txt", ".srt", ".md", ".vtt") else cbase)
+        if not cstem:
+            continue
+        score = difflib.SequenceMatcher(None, stem, cstem).ratio()
+        # token overlap helps when one title has an extra emoji-word
+        a, b = set(stem.split()), set(cstem.split())
+        if a and b:
+            score = max(score, len(a & b) / max(1, len(a | b)))
+        if score > best_score:
+            best, best_score = cand, score
+    return best if best_score >= 0.35 else None
+
+def _clean_sentence(t: str) -> str:
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"^[^A-Za-z0-9$\"']+", "", t)
+    return t.strip()
+
+def _clip_score(cues: list[dict], i: int, j: int, energies: list[float] | None = None) -> float:
+    seg = cues[i:j]
+    text = " ".join(c["text"] for c in seg)
+    low = text.lower()
+    words = re.findall(r"[A-Za-z0-9']+", text)
+    dur = max(1.0, cues[j - 1]["end"] - cues[i]["start"])
+    speech = sum(c["end"] - c["start"] for c in seg) / dur
+    score = 0.0
+    for kw in CLIP_HOOKS:
+        if kw in low:
+            score += 2.5 if " " in kw else 2.0
+    score += 1.5 * low.count("?") + 1.0 * low.count("!")
+    score += min(4.0, 0.6 * len(re.findall(r"\b\d+\b", text)))
+    score += min(6.0, len(words) / max(1.0, dur) * 2.0)               # dense speech
+    score += 3.0 * speech                                             # little silence in the source
+    first = seg[0]["text"].strip()
+    if first[:1].isupper() or re.match(r"^(why|how|what|when|the|this|you|i|we|it|they|nobody|everyone)\b", first, re.I):
+        score += 2.0
+    if first[:1].islower() or re.match(r"^(and|but|so|or|because|then|well|okay|yeah|like|just|actually|hi|hello)\b", first, re.I):
+        score -= 3.0
+    prev_ok = i == 0 or bool(re.search(r"[.!?]\s*$", cues[i - 1]["text"])) or cues[i]["start"] - cues[i - 1]["end"] > 0.35
+    if prev_ok:
+        score += 2.5
+    if seg[-1]["text"].rstrip().endswith((".", "!", "?")):
+        score += 1.0
+    if len(words) < 45:
+        score -= 4.0
+    if dur > 100:
+        score -= 2.0
+    if energies:
+        hop = 0.5
+        a = int(cues[i]["start"] / hop)
+        b = max(a + 1, int(cues[j - 1]["end"] / hop))
+        e = energies[a:b]
+        if e:
+            score += min(3.0, (sum(e) / len(e)) * 18.0)
+    return score
+
+def pick_clip_windows(cues: list[dict], count: int, min_dur: float = 28.0, max_dur: float = 120.0,
+                      target: float = 62.0, energies: list[float] | None = None) -> list[dict]:
+    """The most interesting self-contained moments: windows of complete cues."""
+    if not cues:
+        return []
+    n = len(cues)
+    cands = []
+    for i in range(n):
+        start = cues[i]["start"]
+        if start > cues[-1]["start"]:
+            break
+        j = i + 1
+        while j < n and cues[j - 1]["end"] - start < target and cues[j - 1]["end"] - start <= max_dur:
+            j += 1
+        # allow up to max_dur if the target window was short of min_dur
+        while j < n and cues[j - 1]["end"] - start < min_dur and cues[j - 1]["end"] - start <= max_dur:
+            j += 1
+        while j - 1 > i and cues[j - 1]["end"] - start > max_dur:
+            j -= 1
+        dur = cues[j - 1]["end"] - start if j > i else 0
+        if min_dur <= dur <= max_dur:
+            cands.append((_clip_score(cues, i, j, energies), i, j, dur))
+    if not cands:
+        # short/sparse transcript: fall back to whole-file chunks
+        total = cues[-1]["end"]
+        step = max(min_dur, total / max(1, count))
+        out = []
+        for k in range(count):
+            a = k * step
+            b = min(total, a + min(max_dur, step))
+            if b - a >= 5:
+                sub = [c for c in cues if c["start"] >= a and c["start"] < b]
+                if sub:
+                    out.append({"start": sub[0]["start"], "end": sub[-1]["end"], "score": 0.0, "cues": sub})
+        return out
+    cands.sort(key=lambda x: x[0], reverse=True)
+    picked = []
+    for score, i, j, dur in cands:
+        a, b = cues[i]["start"], cues[j - 1]["end"]
+        if any(not (b + 3.0 <= p["start"] or a >= p["end"] - 3.0) for p in picked):
+            continue
+        picked.append({"start": a, "end": b, "score": round(score, 2), "cues": cues[i:j]})
+        if len(picked) >= count:
+            break
+    picked.sort(key=lambda p: p["start"])
+    return picked
+
+def speech_runs(cues: list[dict], start: float, end: float, gap: float = 0.30, pad_start: float = 0.06, pad_end: float = 0.12) -> list[list[float]]:
+    """Speech intervals in [start, end], merged across tiny gaps — the silence between them is cut."""
+    runs: list[list[float]] = []
+    for c in cues:
+        a, b = max(start, c["start"]), min(end, c["end"])
+        if b - a < 0.12:
+            continue
+        if runs and a - runs[-1][1] <= gap:
+            runs[-1][1] = max(runs[-1][1], b)
+        else:
+            runs.append([a, b])
+    out = []
+    for a, b in runs:
+        a = max(start, a - pad_start)
+        b = min(end, b + pad_end)
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out if out else [[start, end]]
+
+def speech_runs_audio(src: str, start: float, end: float, noise: str = "-33dB", min_sil: float = 0.35) -> list[list[float]]:
+    """Speech intervals in [start, end] by real audio silence detection — gaps between words/sentences are cut."""
+    dur = max(0.2, end - start)
+    p = run(["ffmpeg", "-hide_banner", "-ss", fmt_num(start), "-t", fmt_num(dur), "-i", src,
+             "-af", f"silencedetect=noise={noise}:d={min_sil}", "-f", "null", "-"])
+    sil: list[tuple[float, float]] = []
+    cur: float | None = None
+    for line in (p.stderr or "").splitlines():
+        m = re.search(r"silence_start:\s*([\d.]+)", line)
+        if m:
+            cur = float(m.group(1)); continue
+        m = re.search(r"silence_end:\s*([\d.]+)", line)
+        if m and cur is not None:
+            a, b = max(0.0, cur), min(dur, float(m.group(1)))
+            if b > a:
+                sil.append((a, b))
+            cur = None
+    if cur is not None and dur > cur:
+        sil.append((max(0.0, cur), dur))
+    runs: list[list[float]] = []
+    pos = 0.0
+    for a, b in sil:
+        if a - pos > 0.10:
+            runs.append([start + pos, start + a])
+        pos = max(pos, b)
+    if dur - pos > 0.10:
+        runs.append([start + pos, start + dur])
+    if not runs:
+        return [[start, end]]
+    out: list[list[float]] = []
+    for a, b in runs:
+        a, b = max(start, a - 0.05), min(end, b + 0.08)
+        if out and a - out[-1][1] < 0.05:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+def _ass_time(sec: float) -> str:
+    sec = max(0.0, sec)
+    h = int(sec // 3600); m = int(sec % 3600 // 60); s = int(sec % 60); cs = int(round((sec - int(sec)) * 100))
+    if cs >= 100:
+        s += 1; cs = 0
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+def _wrap_words(draw, text: str, font, max_w: int) -> list[str]:
+    words = text.split()
+    lines, cur = [], ""
+    for w in words:
+        trial = (cur + " " + w).strip()
+        if draw.textlength(trial, font=font) <= max_w or not cur:
+            cur = trial
+        else:
+            lines.append(cur); cur = w
+    if cur:
+        lines.append(cur)
+    return lines
+
+def build_caption_png(w: int, h: int, title: str, caption: str, with_title: bool, font_caption, font_title, font_water):
+    """One transparent full-frame overlay: title at the top (opening), caption below, watermark always."""
+    from PIL import Image, ImageDraw
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    # watermark, bottom centre, small
+    wm = "imperialdaily.com"
+    twm = d.textlength(wm, font=font_water)
+    d.text((w / 2 - twm / 2 + 2, h - 86), wm, font=font_water, fill=(0, 0, 0, 150), stroke_width=2, stroke_fill=(0, 0, 0, 150))
+    d.text((w / 2 - twm / 2, h - 88), wm, font=font_water, fill=(255, 255, 255, 215), stroke_width=2, stroke_fill=(0, 0, 0, 170))
+    if with_title and title:
+        up = title.upper()
+        lines = _wrap_words(d, up, font_title, w - 160)[:3]
+        y = 150
+        lh = int(font_title.size * 1.12)
+        for ln in lines:
+            tl = d.textlength(ln, font=font_title)
+            x = w / 2 - tl / 2
+            d.text((x + 3, y + 3), ln, font=font_title, fill=(0, 0, 0, 210), stroke_width=8, stroke_fill=(0, 0, 0, 210))
+            d.text((x, y), ln, font=font_title, fill=(255, 236, 120, 255), stroke_width=7, stroke_fill=(0, 0, 0, 255))
+            y += lh
+    if caption:
+        lines = _wrap_words(d, caption, font_caption, w - 120)[:4]
+        lh = int(font_caption.size * 1.12)
+        total = lh * len(lines)
+        y = h - 300 - total
+        for ln in lines:
+            tl = d.textlength(ln, font=font_caption)
+            x = w / 2 - tl / 2
+            d.text((x + 3, y + 4), ln, font=font_caption, fill=(0, 0, 0, 190), stroke_width=7, stroke_fill=(0, 0, 0, 190))
+            d.text((x, y), ln, font=font_caption, fill=(255, 255, 255, 255), stroke_width=6, stroke_fill=(0, 0, 0, 255))
+            y += lh
+    return im
+
+def _caption_chunks(cue: dict, out_start: float, out_end: float, max_words: int = 4) -> list[tuple[float, float, str]]:
+    words = cue["text"].split()
+    if not words:
+        return []
+    chunks = [" ".join(words[k:k + max_words]) for k in range(0, len(words), max_words)]
+    total_chars = sum(len(c) + 1 for c in chunks) or 1
+    t = out_start
+    dur = max(0.25, out_end - out_start)
+    out = []
+    for c in chunks:
+        d = dur * (len(c) + 1) / total_chars
+        out.append((t, min(out_end, t + d), c))
+        t += d
+    return out
+
+def _slug(s: str, n: int = 46) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")
+    return s[:n].rstrip("-") or "clip"
+
+def _clean_prose(t: str) -> str:
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+([.,!?;:])", r"\1", t)
+    t = re.sub(r"([.,!?;:])([A-Za-z])", r"\1 \2", t)
+    t = re.sub(r",\.+", ",", t)
+    t = re.sub(r"\.{2,}", ".", t)
+    t = re.sub(r"\b(um+|uh+|you know)\b[, ]*", "", t, flags=re.I)
+    return re.sub(r"\s+", " ", t).strip()
+
+_STOP_TITLE = {"of", "to", "the", "a", "an", "in", "on", "and", "but", "or", "for", "with", "at", "by",
+               "from", "that", "this", "is", "are", "was", "were", "be", "been", "being", "as", "it",
+               "its", "his", "her", "their", "our", "your", "my", "me", "we", "they", "he", "she", "i"}
+
+def _clip_title(cues: list[dict]) -> str:
+    """A clean, standalone sentence from the clip (5-13 words, not ending on a filler word)."""
+    cands: list[str] = []
+    for c in cues:
+        for part in re.split(r"(?<=[.!?])\s+", _clean_prose(c["text"])):
+            t = _clean_sentence(part).rstrip(" .!?")
+            words = t.split()
+            if 5 <= len(words) <= 13 and words[-1].lower().strip(".,!?") not in _STOP_TITLE:
+                cands.append(t)
+    best, best_s = "", -1e9
+    for t in cands:
+        low = t.lower()
+        s = sum(2.0 for k in CLIP_HOOKS if k in low) + (2.5 if "?" in t else 0) + min(2.0, len(t.split()) / 8.0)
+        if t[:1].isupper():
+            s += 1.0
+        if re.match(r"^(and|but|so|or|because|then|well|okay|yeah|like|just|actually|hi|hello)\b", t, re.I):
+            s -= 2.0
+        if s > best_s:
+            best, best_s = t, s
+    if not best:
+        best = _clean_prose(cues[0]["text"]).rstrip(" .")[:64]
+    words = best.split()
+    while len(" ".join(words)) > 64 and len(words) > 3:
+        words.pop()
+    return " ".join(words)
+
+TAG_STOP = {"this", "that", "with", "from", "your", "my", "the", "and", "for", "but", "what", "when",
+            "how", "why", "have", "will", "just", "like", "into", "over", "under", "about", "is", "are",
+            "was", "were", "you", "they", "their", "his", "her", "its", "our", "not", "all", "one", "two",
+            "own", "out", "new", "more", "most", "very", "can", "did", "does", "done", "got", "get", "make",
+            "made", "use", "using", "used", "way", "ways", "time", "first", "last", "best", "good", "great"}
+
+def _clip_description(video_title: str, window_cues: list[dict], title: str, kws: list[str]) -> str:
+    # summary: 2 clean sentences from the clip's opening lines
+    sents: list[str] = []
+    for c in window_cues:
+        for part in re.split(r"(?<=[.!?])\s+", _clean_prose(c["text"])):
+            t = _clean_sentence(part)
+            if len(t.split()) >= 4:
+                sents.append(t if t.endswith((".", "!", "?")) else t + ".")
+            if len(sents) >= 2 or sum(len(x) for x in sents) > 240:
+                break
+        if len(sents) >= 2 or sum(len(x) for x in sents) > 240:
+            break
+    summary = " ".join(sents[:2])[:360].strip() or f"A moment from {video_title}."
+    # hashtags from the source title's real words + a few known topics
+    tags = ["#ImperialDaily", "#Shorts", "#AI"]
+    seen = {t.lower() for t in tags}
+    def add(tag: str):
+        if len(tag) > 3 and tag.lower() not in seen and len(tags) < 10:
+            tags.append(tag); seen.add(tag.lower())
+    low = (video_title + " " + " ".join(kws)).lower()
+    for phrase, tag in (("character.ai", "#CharacterAI"), ("character ai", "#CharacterAI"), ("goblin", "#Goblins"),
+                        ("ad blocker", "#AdBlocker"), ("adblock", "#AdBlocker"), ("youtube", "#YouTube"),
+                        ("chrome", "#Chrome"), ("extension", "#ChromeExtension"), ("imperial daily", "#ImperialDaily"),
+                        ("grok", "#Grok"), ("bitcoin", "#Bitcoin"), ("agent", "#AIAgent"), ("coding", "#Coding")):
+        if phrase in low:
+            add(tag)
+    for w0 in re.findall(r"[A-Za-z0-9]+", video_title):
+        if len(w0) >= 4 and w0.lower() not in TAG_STOP:
+            add("#" + w0.title())
+    return "\n".join([
+        title,
+        "",
+        summary,
+        "",
+        " ".join(tags),
+        "",
+        "Imperial Daily — imperialdaily.com",
+        "Sponsor: YouTube Ad Punisher — reloads the page twice to skip ads instantly, detects overlays, saves timestamps and refreshes: https://github.com/antonpictures/youtube-punisher",
+    ])
+
+def render_clip(src: str, start: float, end: float, cues: list[dict], out_mp4: str, title: str,
+                w: int, h: int, fps: float, fast: bool = False) -> dict:
+    """Cut one vertical clip: silence removed, captions + title + watermark, loud audio."""
+    from PIL import ImageFont
+    runs = speech_runs_audio(src, start, end)
+    # original interval -> output interval mapping
+    pos = 0.0
+    mapped = []
+    for a, b in runs:
+        mapped.append((a, b, pos, pos + (b - a)))
+        pos += b - a
+    total = pos
+    tmp = tempfile.mkdtemp(prefix="ve-clip-")
+    try:
+        # 1. cut + concat each speech run, scale/crop to the vertical frame
+        cmd = ["ffmpeg", "-y", "-v", "error"]
+        fc = []
+        for k, (a, b, _, _) in enumerate(mapped):
+            cmd += ["-ss", fmt_num(a), "-t", fmt_num(b - a), "-i", src]
+            fc.append(f"[{k}:v]fps={fmt_num(fps)},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,setpts=PTS-STARTPTS[v{k}]")
+            fc.append(f"[{k}:a]aresample=48000,asetpts=PTS-STARTPTS[a{k}]")
+        vin = "".join(f"[v{k}]" for k in range(len(mapped)))
+        ain = "".join(f"[a{k}]" for k in range(len(mapped)))
+        fc.append(f"{vin}concat=n={len(mapped)}:v=1:a=0[vcat]")
+        fc.append(f"{ain}concat=n={len(mapped)}:v=0:a=1[acat]")
+        body = os.path.join(tmp, "body.mp4")
+        cmd += ["-filter_complex", ";".join(fc), "-map", "[vcat]", "-map", "[acat]",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "17" if not fast else "19", "-pix_fmt", "yuv420p",
+                "-c:a", "pcm_s16le", "-shortest", body]
+        run_checked(cmd)
+        # 2. caption/title/watermark overlay track from Pillow frames
+        font_cap = load_font(int(h * 0.036), "black")
+        font_title = load_font(int(h * 0.040), "black")
+        font_water = load_font(int(h * 0.018), "bold")
+        # events on the trimmed timeline
+        events: list[tuple[float, float, str]] = []
+        for c in cues:
+            if c["end"] <= start or c["start"] >= end:
+                continue
+            for a, b, oa, ob in mapped:
+                ca, cb = max(a, c["start"]), min(b, c["end"])
+                if cb - ca < 0.18:
+                    continue
+                oa2 = oa + (ca - a); ob2 = oa + (cb - a)
+                events.extend(_caption_chunks(c, oa2, ob2))
+        events.sort(key=lambda x: x[0])
+        # timeline partition: 0 .. total, caption events and first 3.6s title
+        title_until = min(3.6, total)
+        cuts = {0.0, total, title_until}
+        for a, b, _ in events:
+            cuts.add(max(0.0, min(total, a))); cuts.add(max(0.0, min(total, b)))
+        cuts = sorted(cuts)
+        clips_dir = os.path.join(tmp, "caps")
+        os.makedirs(clips_dir, exist_ok=True)
+        list_path = os.path.join(clips_dir, "list.txt")
+        cache: dict[tuple, str] = {}
+        with open(list_path, "w", encoding="utf-8") as lf:
+            for k in range(len(cuts) - 1):
+                a, b = cuts[k], cuts[k + 1]
+                if b - a < 0.02:
+                    continue
+                mid = (a + b) / 2
+                active = next((e[2] for e in events if e[0] <= mid < e[1]), "")
+                wt = mid < title_until
+                key = (active, wt)
+                if key not in cache:
+                    im = build_caption_png(w, h, title, active, wt, font_cap, font_title, font_water)
+                    fp = os.path.join(clips_dir, f"cap_{len(cache):04d}.png")
+                    im.save(fp)
+                    cache[key] = fp
+                lf.write(f"file '{cache[key]}'\nduration {fmt_num(b - a)}\n")
+        caps_mov = os.path.join(tmp, "caps.mov")
+        run_checked(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", list_path,
+                     "-vf", f"fps={fmt_num(fps)},format=rgba", "-c:v", "qtrle", "-pix_fmt", "argb", caps_mov])
+        # 3. overlay captions + loudness + final encode
+        os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
+        preset = "veryfast" if fast else "fast"
+        crf = "20" if fast else "19"
+        run_checked(["ffmpeg", "-y", "-v", "error", "-i", body, "-i", caps_mov,
+                     "-filter_complex", "[0:v][1:v]overlay=0:0:shortest=1,format=yuv420p[v];[0:a]loudnorm=I=-14:TP=-1.5:LRA=11[a]",
+                     "-map", "[v]", "-map", "[a]", "-t", fmt_num(total),
+                     "-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p", "-r", fmt_num(fps),
+                     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out_mp4])
+        return {"duration": round(total, 2), "runs": len(mapped), "captions": len(events)}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+def clips(folder: str, per_file: int = 5, max_dur: float = 120.0, aspect: str = "9:16",
+          out_root: str | None = None, fast: bool = False, only: list[int] | None = None,
+          min_dur: float = 28.0, target: float = 62.0) -> list[dict]:
+    """Create `per_file` vertical clips from every long video in `folder`, each with a .txt description."""
+    folder = os.path.abspath(folder)
+    videos = media_files(folder, "v")
+    if not videos:
+        die(f"no video files in {folder}")
+    texts = [os.path.join(folder, n) for n in sorted(os.listdir(folder))
+             if os.path.isfile(os.path.join(folder, n)) and not n.startswith(".")
+             and os.path.splitext(n)[1].lower() not in VIDEO_EXT and os.path.splitext(n)[1].lower() not in AUDIO_EXT]
+    out_root = os.path.abspath(out_root) if out_root else os.path.join(folder, "shorts")
+    w, h = aspect_size(aspect)
+    report = []
+    used_texts: set[str] = set()
+    for vi, src in enumerate(videos, 1):
+        if only and vi not in only:
+            continue
+        stem = os.path.splitext(os.path.basename(src))[0]
+        log(f"[{vi}/{len(videos)}] {stem}")
+        tpath = transcript_for(src, texts, used_texts)
+        if not tpath:
+            log(f"  no transcript beside it — skipped")
+            report.append({"video": src, "error": "no transcript"})
+            continue
+        used_texts.add(tpath)
+        cues = parse_transcript(tpath)
+        if not cues:
+            log(f"  transcript has no cues: {tpath}")
+            report.append({"video": src, "error": "empty transcript"})
+            continue
+        info = probe_one(src)
+        dur = info.get("duration") or (cues[-1]["end"] if cues else 0)
+        cues = [c for c in cues if c["start"] < dur - 1.0]
+        energies = energy_curve(src) if dur < 7200 else None
+        picked = pick_clip_windows(cues, per_file, min_dur=min_dur, max_dur=max_dur, target=target, energies=energies)
+        # enforce the hard 2-minute cap on the picked windows (trim to cues within max_dur)
+        trimmed = []
+        for p in picked:
+            if p["end"] - p["start"] > max_dur:
+                sub = [c for c in p["cues"] if c["end"] <= p["start"] + max_dur]
+                if sub:
+                    p = {"start": sub[0]["start"], "end": sub[-1]["end"], "score": p["score"], "cues": sub}
+            trimmed.append(p)
+        picked = trimmed
+        vout = os.path.join(out_root, _slug(stem, 60))
+        report.append({"video": src, "transcript": tpath, "clips": []})
+        for ci, p in enumerate(picked, 1):
+            title = _clip_title(p["cues"])
+            kws = []
+            lowtext = " ".join(c["text"] for c in p["cues"]).lower()
+            for kw in CLIP_HOOKS:
+                if kw in lowtext and kw not in kws:
+                    kws.append(kw)
+            kws += [w0 for w0 in re.findall(r"[A-Za-z0-9]+", stem) if len(w0) > 3]
+            slug = _slug(title, 42)
+            base = os.path.join(vout, f"{ci:02d}-{slug}")
+            mp4 = base + ".mp4"
+            txt = base + ".txt"
+            log(f"  clip {ci}/{len(picked)}: {p['start']:.1f}-{p['end']:.1f}s  \"{title[:50]}\"")
+            meta = render_clip(src, p["start"], p["end"], cues, mp4, title, w, h, 30.0, fast)
+            open(txt, "w", encoding="utf-8").write(_clip_description(stem, p["cues"], title, kws))
+            report[-1]["clips"].append({"video": mp4, "text": txt, "title": title, "source_start": round(p["start"], 2),
+                                       "source_end": round(p["end"], 2), "duration": meta["duration"],
+                                       "captions": meta["captions"]})
+    return report
+
+
 # --------------------------------------------------------------------------
 # qa
 
@@ -1049,6 +1599,17 @@ def main(argv: list[str]) -> int:
     p = sub.add_parser("storyboard")
     p.add_argument("path", help="a storyboard (md/txt/json), printed as the structure auto reads")
 
+    p = sub.add_parser("clips")
+    p.add_argument("folder")
+    p.add_argument("--per-file", type=int, default=5)
+    p.add_argument("--max-duration", type=float, default=120)
+    p.add_argument("--min-duration", type=float, default=28)
+    p.add_argument("--target-duration", type=float, default=62)
+    p.add_argument("--aspect", default="9:16")
+    p.add_argument("--out")
+    p.add_argument("--fast", action="store_true")
+    p.add_argument("--only", type=int, nargs="*", help="1-based video numbers to process (default: all)")
+
     p = sub.add_parser("qa")
     p.add_argument("video")
 
@@ -1080,6 +1641,8 @@ def main(argv: list[str]) -> int:
         print(json.dumps(render_plan(plan, out, a.fast), indent=1))
     elif a.cmd == "storyboard":
         print(json.dumps(parse_storyboard(a.path), indent=1))
+    elif a.cmd == "clips":
+        print(json.dumps(clips(a.folder, a.per_file, a.max_duration, a.aspect, a.out, a.fast, a.only, a.min_duration, a.target_duration), indent=1))
     elif a.cmd == "qa":
         print(json.dumps(qa_report(a.video), indent=1))
     return 0

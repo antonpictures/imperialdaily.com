@@ -91,6 +91,24 @@ python3 .../scripts/ve.py render "<folder>/out/<project>/plan.json"
 python3 .../scripts/ve.py qa "<video.mp4>"
 ```
 
+## Shorts from long videos (the 5 best clips each)
+
+`clips` takes a folder of long videos that have a timestamped transcript sidecar next to each one (the file
+with the same name, or `.srt`/`.txt`). For every video it picks the 5 most interesting self-contained
+moments (30-120 s), cuts every silence from the audio, renders 9:16 1080x1920 with bold captions, a title at
+the top and `imperialdaily.com` at the bottom, loudness-normalises to -14 LUFS, and writes a matching `.txt`
+YouTube description (title, summary, hashtags, imperialdaily.com, the YouTube Ad Punisher sponsor line).
+
+```sh
+# all videos: 5 clips each -> <folder>/shorts/<video>/NN-<title>.mp4 + .txt
+python3 .../scripts/ve.py clips "<folder>" --per-file 5 --aspect 9:16 --fast
+# redo one video (1-based order), or a quick single-video test
+python3 .../scripts/ve.py clips "<folder>" --per-file 5 --only 1 --fast
+```
+
+It is one command: run it directly and wait (about 15-25 s per clip); do NOT read ve.py's source into the
+conversation first. Quote folder paths — they may contain spaces or a trailing space.
+
 `auto` accepts `--aspect 9:16|1:1|4:5|16:9`, `--title`, `--music <file>`,
 `--seed` (same seed, same edit), `--plan-only` (write plan.json, no render)
 and `--fast` (quicker, rougher render for drafts).
