@@ -45,11 +45,11 @@ export function LiveDock({ chatId, onExit }: { chatId: string; onExit: () => voi
   // fields (captions, toolStatus, todos, usage, terminals) — InCall and
   // TranscriptPanel own those. Whole-store destructuring made the entire call
   // UI re-render on every caption tick.
-  const { active, phase, muted, cameraOn, screenOn, cameraStream, screenStream, error, boundAgent, boundCwd } = useLiveStore(useShallow((s) => ({
+  const { active, phase, muted, cameraOn, screenOn, cameraStream, screenStream, error, errorReload, boundAgent, boundCwd } = useLiveStore(useShallow((s) => ({
     // A reply waiting on an ask is waiting on the user, once the question is voiced.
     active: s.active, phase: s.phase === "thinking" && (s.permission || s.elicitation) ? "idle" : s.phase,
     muted: s.muted, cameraOn: s.cameraOn, screenOn: s.screenOn, cameraStream: s.cameraStream, screenStream: s.screenStream,
-    error: s.error, boundAgent: s.boundAgent, boundCwd: s.boundCwd,
+    error: s.error, errorReload: s.errorReload, boundAgent: s.boundAgent, boundCwd: s.boundCwd,
   })));
   const openSettings = useUi((s) => s.openSettings);
   void openSettings;
@@ -213,8 +213,8 @@ export function LiveDock({ chatId, onExit }: { chatId: string; onExit: () => voi
         <div data-covering="stage" className="fixed inset-0 z-stage grid place-items-center bg-background px-6 text-center">
           <div className="flex max-w-sm flex-col items-center gap-4">
             <p role="alert" className="text-body leading-relaxed text-muted-strong">{error}</p>
-            <button type="button" className="rounded-full bg-call px-6 py-3 text-body font-semibold text-call-foreground" onClick={() => void start()}>
-              Try again
+            <button type="button" className="rounded-full bg-call px-6 py-3 text-body font-semibold text-call-foreground" onClick={() => (errorReload ? window.location.reload() : void start())}>
+              {errorReload ? "Reload" : "Try again"}
             </button>
             {/* The voice loop can fail where the conversation itself still works:
                 an old browser, a slow download, a denied mic. Typing does not. */}

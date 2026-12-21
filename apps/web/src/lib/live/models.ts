@@ -22,6 +22,27 @@ export { ModelsNotDownloaded };
 export type ModelProgress = { key: ModelKey; name: string; loaded: number; total: number };
 export type LoadProgress = { pct: number; loaded: number; total: number; models: ModelProgress[] };
 
+/** The voice engines could not start. `reload` is true when the worker script
+ *  itself is gone: the page is holding an older build than the server (a dev
+ *  rebuild or a new deploy replaced the hashed chunks), and "Try again" would
+ *  only reconstruct the same dead URL — a full reload fetches the current one. */
+export class VoiceEngineUnavailable extends Error {
+  readonly role: "models" | "turn";
+  readonly reload: boolean;
+  readonly detail: string;
+  constructor(role: "models" | "turn", reload: boolean, detail: string, offline = false) {
+    super(offline
+      ? "The voice engine couldn't be fetched while offline. Reconnect and try again, or chat without voice."
+      : reload
+        ? "The voice engine failed to start. Reload to restart it — the page may be holding an older version — or chat without voice."
+        : "The voice engine crashed while starting. Close apps using a lot of memory, then try again — or chat without voice.");
+    this.name = "VoiceEngineUnavailable";
+    this.role = role;
+    this.reload = reload;
+    this.detail = detail;
+  }
+}
+
 const MODEL_NAMES: Record<ModelKey, string> = { stt: "Speech recognition", tts: "Voice", turn: "Turn-taking" };
 
 let worker: Worker | null = null;
@@ -208,8 +229,24 @@ async function loadWorker(onProgress: (p: LoadProgress) => void, trigger: Models
   };
   const voice = needsVoice ? browserTts(cfg) : null;
   return new Promise<void>((resolve, reject) => {
-    const w = new Worker(new URL("./models.worker.ts", import.meta.url), { type: "module" });
-    const tw = new Worker(new URL("./turn.worker.ts", import.meta.url), { type: "module" });
+    // The literal `new Worker(new URL(...))` form is what the bundler rewrites
+    // into a compiled worker chunk; keep it inline (a URL saved in a variable is
+    // copied as a raw .ts asset the browser cannot run).
+    let w: Worker;
+    let tw: Worker;
+    try {
+      w = new Worker(new URL("./models.worker.ts", import.meta.url), { type: "module" });
+      try {
+        tw = new Worker(new URL("./turn.worker.ts", import.meta.url), { type: "module" });
+      } catch (e) {
+        w.terminate();
+        throw e;
+      }
+    } catch (e) {
+      log.error("live", "could not construct the voice workers", e);
+      reject(new VoiceEngineUnavailable("models", false, String((e as Error)?.message ?? e)));
+      return;
+    }
     worker = w;
     turnWorker = tw;
     let waiting = 2; // both workers say "ready"
@@ -293,15 +330,28 @@ async function loadWorker(onProgress: (p: LoadProgress) => void, trigger: Models
           break;
       }
     };
-    w.onerror = tw.onerror = (e) => {
-      const err = new Error(e.message || "model worker crashed");
+    // One worker failing is the load failing: terminate both. An empty error
+    // message is the browser's sign that the worker script itself could not be
+    // loaded (a stale chunk after a rebuild/deploy) or the worker process was
+    // killed before it could report — a full reload is the reliable way out,
+    // since "try again" keeps the same page bundle. A worker that reported a
+    // real exception can be retried.
+    let failed = false;
+    const failWorker = (role: "models" | "turn", e: ErrorEvent) => {
+      if (failed) return;
+      failed = true;
+      const detail = `${e?.message || "no message"}${e?.filename ? ` at ${e.filename}:${e.lineno ?? 0}` : ""}`;
+      log.error("live", `voice worker (${role}) failed to start: ${detail}`);
       // Terminate the dead worker + reject every in-flight inference (resetWorker),
       // so a retry starts clean instead of awaiting a corpse with stale progress.
       settle();
       if (finalTimer !== undefined) { clearTimeout(finalTimer); finalTimer = undefined; }
       resetWorker();
-      reject(err); // the load promise, if we never became ready
+      const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+      reject(new VoiceEngineUnavailable(role, !offline && !e?.message, detail, offline));
     };
+    w.onerror = (e) => failWorker("models", e as ErrorEvent);
+    tw.onerror = (e) => failWorker("turn", e as ErrorEvent);
     const tier = deviceTier();
     console.info(`[live] on-device compute: ${tier === "webgpu" ? "WebGPU (fast)" : "WASM/CPU (slow — no navigator.gpu)"}`);
     arm();

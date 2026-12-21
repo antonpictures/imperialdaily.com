@@ -708,3 +708,36 @@ describe("voice models result", () => {
     expect(JSON.stringify(track.mock.calls)).not.toMatch(/secret|host/);
   });
 });
+
+describe("when the voice workers fail to start", () => {
+  const crashing = (message: string) => class extends FakeWorker {
+    override postMessage(m: { type: string }) {
+      if (m.type === "load") queueMicrotask(() => (this.onerror as ((e: unknown) => void) | null)?.({ message, filename: "", lineno: 0, colno: 0 }));
+    }
+  };
+
+  it("offers a reload when the worker failed to load (empty error: a stale bundle or a killed worker)", async () => {
+    vi.stubGlobal("Worker", crashing(""));
+    const err = await models.loadModels(() => {}, "call_start").catch((e) => e);
+    expect(err).toBeInstanceOf(models.VoiceEngineUnavailable);
+    expect(err.reload).toBe(true);
+    expect(err.message).toMatch(/Reload/);
+  });
+
+  it("offers a retry when the worker reported a real exception (usually memory)", async () => {
+    vi.stubGlobal("Worker", crashing("out of memory"));
+    const err = await models.loadModels(() => {}, "call_start").catch((e) => e);
+    expect(err).toBeInstanceOf(models.VoiceEngineUnavailable);
+    expect(err.reload).toBe(false);
+    expect(err.message).toMatch(/crashed while starting/);
+  });
+
+  it("says offline plainly when the network is gone", async () => {
+    vi.stubGlobal("Worker", crashing(""));
+    vi.stubGlobal("navigator", { onLine: false });
+    const err = await models.loadModels(() => {}, "call_start").catch((e) => e);
+    expect(err).toBeInstanceOf(models.VoiceEngineUnavailable);
+    expect(err.reload).toBe(false);
+    expect(err.message).toMatch(/offline/);
+  });
+});

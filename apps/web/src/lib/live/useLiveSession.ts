@@ -18,7 +18,7 @@ import { resolveSpeakerVoice } from "./voiceEngine";
 import { placeTurn } from "./turnRoute";
 import { browserVoiceAvailable, speakBrowserReply, stopBrowserVoice } from "./browserVoice";
 import { labelJudgment } from "./addressee";
-import { loadModels, modelsCachedSettled, modelsMatchConfig } from "./models";
+import { loadModels, modelsCachedSettled, modelsMatchConfig, VoiceEngineUnavailable } from "./models";
 import { voiceGapMessage, voiceGaps } from "./capabilities";
 import { kindMeta, toolActive } from "./toolMeta";
 import { classifyYesNo, buildElicitationAnswer, optionForVerdict } from "./modalAnswer";
@@ -902,7 +902,15 @@ export function useLiveSession(chatId: string) {
     } catch (e: any) {
       const denied = e?.name === "NotAllowedError" || e?.name === "SecurityError";
       fact.current.startResult = denied ? "mic_denied" : "start_failed";
-      set({ error: denied ? `${MIC_COPY.noOpen}. ${MIC_COPY.noOpenDetail}` : `Couldn't start live mode: ${String(e?.message ?? e)}` });
+      // The voice engines' own failure already carries a sentence saying what
+      // to do (reload when the bundle is stale, retry when the worker crashed).
+      const reload = e instanceof VoiceEngineUnavailable && e.reload;
+      set({
+        error: denied ? `${MIC_COPY.noOpen}. ${MIC_COPY.noOpenDetail}`
+          : e instanceof VoiceEngineUnavailable ? e.message
+          : `Couldn't start live mode: ${String(e?.message ?? e)}`,
+        ...(reload ? { errorReload: true } : {}),
+      });
       teardown("start_failed");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

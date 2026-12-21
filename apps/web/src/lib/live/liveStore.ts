@@ -90,6 +90,9 @@ interface LiveState {
   error?: string;
   /** Why `error` happened, when the brain said. Cleared by any write of `error` that does not carry one. */
   errorCode?: ErrorClass;
+  /** The start failure cannot be fixed by trying again — the page's voice-engine
+   *  files are stale; the error card offers a full reload instead. */
+  errorReload?: boolean;
   micId?: string;
   /** The mic the call fell back from (unplugged mid-call): returned to if it
    *  reappears and no other mic was picked since. Cleared on any explicit pick. */
@@ -172,7 +175,12 @@ export const useLiveStore = create<LiveState>((set) => ({
   mics: [],
   cams: [],
   lostMicId: null,
-  set: (p) => set("error" in p && !("errorCode" in p) ? { ...p, errorCode: undefined } : p),
+  set: (p) => {
+    const clears: Partial<LiveState> = {};
+    if ("error" in p && !("errorCode" in p)) clears.errorCode = undefined;
+    if ("error" in p && !("errorReload" in p)) clears.errorReload = undefined;
+    return set(Object.keys(clears).length ? { ...clears, ...p } : p);
+  },
   termAppend: (terminalId, chunk, truncated) =>
     set((s) => {
       const t = s.terminals[terminalId] ?? { output: "", truncated: false };
