@@ -106,7 +106,7 @@ function main() {
   signElectron();
   console.log("\n[signing] done. One last grant round, then it sticks across rebuilds:");
   console.log("  System Settings → Privacy & Security → Screen Recording + Accessibility");
-  console.log('  Enable "OpenLive Computer Use" (helper) and "Electron" (dev app), then restart OpenLive.');
+  console.log('  Enable "Imperial Daily Computer Use" (helper) and "Electron" (dev app), then restart the app.');
   console.log("  Packaged builds keep grants too: CSC_NAME=\"OpenLive Local Dev\" pnpm desktop:build:mac");
 }
 

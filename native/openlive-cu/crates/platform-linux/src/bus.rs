@@ -54,7 +54,7 @@ pub async fn set(conn: &Connection, dest: &str, path: &str, iface: &str, prop: &
 pub fn session() -> Result<Connection, CuError> {
     block(Connection::session()).map_err(|e| CuError::new(
         openlive_cu_core::ErrorCode::UnsupportedPlatform,
-        format!("there is no D-Bus session bus ({e}); OpenLive Computer Use needs to run inside the user's desktop session"),
+        format!("there is no D-Bus session bus ({e}); Imperial Daily Computer Use needs to run inside the user's desktop session"),
     ))
 }
 

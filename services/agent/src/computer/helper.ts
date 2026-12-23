@@ -15,7 +15,7 @@ import { log } from "../log.js";
 // native tools for an API brain and MCP tools for a coding agent with no hop
 // through the renderer. TCC does not care who spawns it: the helper is its own
 // signed app and disclaims responsibility at launch (crates/helper/src/disclaim.rs),
-// so grants attach to "OpenLive Computer Use" whoever its parent is.
+// so grants attach to "Imperial Daily Computer Use" whoever its parent is.
 //
 // Launch, token, socket and reaping follow Orca's macOS provider client (MIT,
 // Copyright (c) 2026 Lovecast Inc.; see THIRD_PARTY_NOTICES).
@@ -86,7 +86,7 @@ export function locateHelper(env: NodeJS.ProcessEnv = process.env, platform = pr
   const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
   const dist = join(repo, "native", "openlive-cu", "dist");
   const command = platform === "darwin"
-    ? join(dist, "OpenLive Computer Use.app", "Contents", "MacOS", "openlive-cu")
+    ? join(dist, "Imperial Daily Computer Use.app", "Contents", "MacOS", "openlive-cu")
     : join(dist, platform === "win32" ? "openlive-cu.exe" : "openlive-cu");
   if (!existsSync(command)) return null;
   return { command, env: { OPENLIVE_CU_DISCLAIM: env.OPENLIVE_CU_DISCLAIM ?? "0", OPENLIVE_CU_OWN_ROOT: env.OPENLIVE_CU_OWN_ROOT ?? repo } };

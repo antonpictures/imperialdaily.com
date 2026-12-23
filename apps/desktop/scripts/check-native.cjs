@@ -16,7 +16,7 @@ exports.default = async function checkNative({ electronPlatformName, arch }) {
   }
   const staged = path.join(__dirname, "..", "dist", "computer-use");
   const helper = {
-    darwin: path.join(staged, "OpenLive Computer Use.app", "Contents", "MacOS", "openlive-cu"),
+    darwin: path.join(staged, "Imperial Daily Computer Use.app", "Contents", "MacOS", "openlive-cu"),
     win32: path.join(staged, "openlive-cu.exe"),
     linux: path.join(staged, "openlive-cu"),
   }[platform];

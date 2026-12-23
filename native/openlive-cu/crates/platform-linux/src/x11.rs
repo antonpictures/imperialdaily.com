@@ -76,7 +76,7 @@ impl X11 {
     pub fn connect() -> Result<X11, CuError> {
         let (conn, screen_num) = RustConnection::connect(None).map_err(|e| CuError::new(
             ErrorCode::UnsupportedPlatform,
-            format!("cannot reach the X display ({e}); OpenLive Computer Use needs to run inside the user's desktop session"),
+            format!("cannot reach the X display ({e}); Imperial Daily Computer Use needs to run inside the user's desktop session"),
         ))?;
         let s = &conn.setup().roots[screen_num];
         let (root, screen) = (s.root, Rect { x: 0.0, y: 0.0, width: f64::from(s.width_in_pixels), height: f64::from(s.height_in_pixels) });

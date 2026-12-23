@@ -287,8 +287,8 @@ impl Portal {
         match (&g.phase, &g.session) {
             (Phase::Active { .. }, Some(s)) => Ok(f(s)),
             (Phase::Asking, _) => Err("the screen sharing approval is still waiting for the user to answer; try again once they have".into()),
-            (Phase::Failed(why), _) if !self.stored() => Err(format!("screen sharing is not set up on Wayland ({why}). Ask the user to allow Computer use: Screen in OpenLive's Flow settings under Access")),
-            _ => Err("screen sharing is not set up on Wayland. Ask the user to allow Computer use: Screen in OpenLive's Flow settings under Access; the system asks once".into()),
+            (Phase::Failed(why), _) if !self.stored() => Err(format!("screen sharing is not set up on Wayland ({why}). Ask the user to allow Computer use: Screen in Imperial Daily's Flow settings under Access")),
+            _ => Err("screen sharing is not set up on Wayland. Ask the user to allow Computer use: Screen in Imperial Daily's Flow settings under Access; the system asks once".into()),
         }
     }
 

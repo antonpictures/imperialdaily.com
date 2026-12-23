@@ -4,7 +4,7 @@
 //! process, so a helper started by OpenLive's server would borrow OpenLive's
 //! grants instead of holding its own. Re-spawning ourselves with responsibility
 //! disclaimed makes the child answer to its own signature: the grant attaches to
-//! "OpenLive Computer Use", survives OpenLive updates, and is what System
+//! "Imperial Daily Computer Use", survives Imperial Daily updates, and is what System
 //! Settings lists. Chromium, LLDB and Qt Creator use the same private call for
 //! the same reason. Where the call is missing, the helper runs in place.
 //!

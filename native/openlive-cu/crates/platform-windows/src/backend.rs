@@ -205,7 +205,7 @@ impl Backend for WindowsBackend {
     }
 
     fn unsupported(&self) -> Option<String> {
-        win::session_zero().then(|| "OpenLive Computer Use is running in session 0, the service session, which has no desktop to see or operate. It has to run in the signed-in user's session.".into())
+        win::session_zero().then(|| "Imperial Daily Computer Use is running in session 0, the service session, which has no desktop to see or operate. It has to run in the signed-in user's session.".into())
     }
 
     /// Windows has no per-app grant to give, so both read as allowed while there is a desktop to work on.

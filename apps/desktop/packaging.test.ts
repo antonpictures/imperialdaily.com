@@ -96,8 +96,8 @@ describe("the computer-use helper", () => {
   it("ships where Electron main tells the agent to find it, on macOS, Windows and Linux", () => {
     const builder = read("electron-builder.yml");
     const main = read("main.cjs");
-    expect(builder).toMatch(/- from: "dist\/computer-use\/OpenLive Computer Use.app"\n\s+to: "OpenLive Computer Use.app"/);
-    expect(main).toContain(`path.join(process.resourcesPath, "OpenLive Computer Use.app", "Contents", "MacOS", "openlive-cu")`);
+    expect(builder).toMatch(/- from: "dist\/computer-use\/Imperial Daily Computer Use.app"\n\s+to: "Imperial Daily Computer Use.app"/);
+    expect(main).toContain(`path.join(process.resourcesPath, "Imperial Daily Computer Use.app", "Contents", "MacOS", "openlive-cu")`);
     expect(builder).toMatch(/- from: dist\/computer-use\/openlive-cu.exe\n\s+to: openlive-cu.exe/);
     expect(main).toContain(`process.platform === "win32" && { OPENLIVE_CU_HELPER: path.join(process.resourcesPath, "openlive-cu.exe") }`);
     expect(read("scripts/check-native.cjs")).toContain(`win32: path.join(staged, "openlive-cu.exe")`);

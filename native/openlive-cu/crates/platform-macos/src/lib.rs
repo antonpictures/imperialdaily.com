@@ -127,7 +127,7 @@ fn require_accessibility() -> Result<(), CuError> {
     }
     Err(CuError::new(
         ErrorCode::PermissionDenied,
-        "Accessibility is not allowed for OpenLive Computer Use. The user can allow it in OpenLive's Flow settings under Access; nothing here works until then.",
+        "Accessibility is not allowed for Imperial Daily Computer Use. The user can allow it in Imperial Daily's Flow settings under Access; nothing here works until then.",
     ))
 }
 

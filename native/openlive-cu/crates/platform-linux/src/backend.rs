@@ -549,7 +549,7 @@ impl Backend for LinuxBackend {
 
     fn unsupported(&self) -> Option<String> {
         if self.display.is_none() {
-            return Some("there is no graphical session here (neither WAYLAND_DISPLAY nor DISPLAY is set); OpenLive Computer Use needs to run inside the user's desktop session".into());
+            return Some("there is no graphical session here (neither WAYLAND_DISPLAY nor DISPLAY is set); Imperial Daily Computer Use needs to run inside the user's desktop session".into());
         }
         self.session.as_ref().err().map(|e| e.message.clone())
     }

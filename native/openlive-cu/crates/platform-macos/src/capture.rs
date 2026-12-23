@@ -27,7 +27,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// Never called without the grant: asking ScreenCaptureKit is itself what puts up the system prompt.
 pub fn window(id: u32, frame: Rect, max_long_edge: u32) -> Result<RgbaImage, String> {
     if !CGPreflightScreenCaptureAccess() {
-        return Err("Screen Recording is not allowed for OpenLive Computer Use, so there is no picture; the tree above is still current. The user can allow it in OpenLive's settings.".into());
+        return Err("Screen Recording is not allowed for Imperial Daily Computer Use, so there is no picture; the tree above is still current. The user can allow it in Imperial Daily's settings.".into());
     }
     if AnyClass::get(c"SCScreenshotManager").is_none() {
         return Err("window pictures need macOS 14 or later; the tree above is still current".into());

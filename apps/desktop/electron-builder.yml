@@ -115,13 +115,13 @@ mac:
   # The ol-input addon is already a universal (lipo'd) Mach-O, so it is identical
   # across the passes too, as is the computer-use helper and onnxruntime-node's
   # arm64-only binary (it ships none for Intel; pack-agent.cjs).
-  x64ArchFiles: "{**/sherpa-onnx-darwin-*/**,**/ol-input/*.node,**/onnxruntime-node/**,**/OpenLive Computer Use.app/**}"
+  x64ArchFiles: "{**/sherpa-onnx-darwin-*/**,**/ol-input/*.node,**/onnxruntime-node/**,**/Imperial Daily Computer Use.app/**}"
   # The computer-use helper: its own app bundle, so macOS grants Accessibility and
-  # Screen Recording to "OpenLive Computer Use" rather than to OpenLive. Signed
+  # Screen Recording to "Imperial Daily Computer Use" rather than to the app itself. Signed
   # with the app's identity like every other nested binary.
   extraResources:
-    - from: "dist/computer-use/OpenLive Computer Use.app"
-      to: "OpenLive Computer Use.app"
+    - from: "dist/computer-use/Imperial Daily Computer Use.app"
+      to: "Imperial Daily Computer Use.app"
   hardenedRuntime: true
   gatekeeperAssess: false
   entitlements: build/entitlements.mac.plist

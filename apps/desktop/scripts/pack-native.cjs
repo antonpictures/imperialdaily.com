@@ -27,7 +27,7 @@ console.log(`[pack-native] staged ol-input for ${process.platform}-${process.arc
 // The computer-use helper ships on every platform: its own app bundle on
 // macOS, a bare executable on Windows and Linux.
 const cu = path.resolve(__dirname, "..", "..", "..", "native", "openlive-cu");
-const helper = { darwin: "OpenLive Computer Use.app", win32: "openlive-cu.exe" }[process.platform] ?? "openlive-cu";
+const helper = { darwin: "Imperial Daily Computer Use.app", win32: "openlive-cu.exe" }[process.platform] ?? "openlive-cu";
 const staged = path.resolve(__dirname, "..", "dist", "computer-use");
 execFileSync(process.execPath, [path.join(cu, "scripts", "build.cjs")], { stdio: "inherit" });
 fs.rmSync(staged, { recursive: true, force: true });

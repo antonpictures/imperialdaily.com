@@ -1,6 +1,6 @@
 "use strict";
 // Builds the computer-use helper. On macOS it becomes its own app bundle,
-// "OpenLive Computer Use.app", so Accessibility and Screen Recording are
+// "Imperial Daily Computer Use.app", so Accessibility and Screen Recording are
 // granted to it and not to Electron; elsewhere it is a bare executable (on
 // Windows with its manifest embedded by crates/helper/build.rs).
 // Bundle layout and signing follow Orca's build-computer-macos.mjs (MIT,
@@ -26,14 +26,14 @@ const ifStale = process.argv.includes("--if-stale");
 const universal = process.platform === "darwin" && !process.argv.includes("--host-only");
 const exe = process.platform === "win32" ? "openlive-cu.exe" : "openlive-cu";
 
-const APP = "OpenLive Computer Use.app";
+const APP = "Imperial Daily Computer Use.app";
 const BUNDLE_ID = process.env.OPENLIVE_CU_BUNDLE_ID || "com.openlive.computer-use";
 const dist = path.join(root, "dist");
 const out = process.platform === "darwin" ? path.join(dist, APP) : path.join(dist, exe);
 const binary = process.platform === "darwin" ? path.join(out, "Contents", "MacOS", exe) : out;
 
 function giveUp(problem) {
-  const message = `[openlive-cu] ${problem}\n[openlive-cu] Install Rust from https://rustup.rs, then run \`pnpm native:build\`. Until then OpenLive uses its built-in screen tools.`;
+  const message = `[openlive-cu] ${problem}\n[openlive-cu] Install Rust from https://rustup.rs, then run \`pnpm native:build\`. Until then Imperial Daily uses its built-in screen tools.`;
   if (!ifStale) throw new Error(message);
   console.warn(message);
   process.exit(0);
@@ -95,16 +95,16 @@ function infoPlist(version, hasIcon) {
     CFBundleExecutable: exe,
     CFBundleIdentifier: BUNDLE_ID,
     CFBundleInfoDictionaryVersion: "6.0",
-    CFBundleName: "OpenLive Computer Use",
-    CFBundleDisplayName: "OpenLive Computer Use",
+    CFBundleName: "Imperial Daily Computer Use",
+    CFBundleDisplayName: "Imperial Daily Computer Use",
     CFBundlePackageType: "APPL",
     CFBundleShortVersionString: version,
     CFBundleVersion: version,
     ...(hasIcon && { CFBundleIconFile: "AppIcon" }),
-    // OpenLive's own floor; window pictures need 14 and say so below that.
+    // Imperial Daily's floor; window pictures need 14 and say so below that.
     LSMinimumSystemVersion: "13.0",
-    NSAccessibilityUsageDescription: "OpenLive Computer Use reads and operates app windows when you ask OpenLive to use an app.",
-    NSScreenCaptureUsageDescription: "OpenLive Computer Use takes pictures of app windows when you ask OpenLive to look at or use an app.",
+    NSAccessibilityUsageDescription: "Imperial Daily Computer Use reads and operates app windows when you ask Imperial Daily to use an app.",
+    NSScreenCaptureUsageDescription: "Imperial Daily Computer Use takes pictures of app windows when you ask Imperial Daily to look at or use an app.",
   };
   const body = Object.entries(entries).map(([k, v]) => `  <key>${k}</key>\n  <string>${esc(v)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
