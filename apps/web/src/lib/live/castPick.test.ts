@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CALL_LINES } from "@companion/shared";
-import { castPick, checkedLineIdFor, lineChoiceWrites, lineEchoFor, modelChoiceWrites, selectedLineId } from "./castPick";
+import { addressedCast, castPick, checkedLineIdFor, lineChoiceWrites, lineEchoFor, modelChoiceWrites, selectedLineId } from "./castPick";
 
 describe("castPick", () => {
   it("sends to the server only in a live call, for every default line", () => {
@@ -28,6 +28,25 @@ describe("castPick", () => {
   it("clears sendLine on teardown, so a stale sender can never swallow a pick", () => {
     const src = readFileSync(new URL("./useLiveSession.ts", import.meta.url), "utf8");
     expect(src).toContain("sendLine: undefined");
+  });
+});
+
+describe("addressedCast", () => {
+  const cast = [
+    { id: "cursor", name: "SpaceX Free", aliases: ["Elon", "Elon Musk", "SpaceX"] },
+    { id: "copilot", name: "The Octocat Free", aliases: ["Octocat", "GitHub", "Copilot"] },
+    { id: "alice", name: "Alice" },
+  ];
+  it("finds a cast member by alias, name, or first real word", () => {
+    expect(addressedCast("Elon", cast)?.id).toBe("cursor");
+    expect(addressedCast("You're not actually Elon Musk.", cast)?.id).toBe("cursor");
+    expect(addressedCast("Hey, Octocat!", cast)?.id).toBe("copilot");
+    expect(addressedCast("Alice, what now?", cast)?.id).toBe("alice");
+    expect(addressedCast("what's on the TV?", cast)).toBeUndefined();
+  });
+  it("earliest mention wins and articles never claim the floor", () => {
+    expect(addressedCast("Octocat, ask Elon later", cast)?.id).toBe("copilot");
+    expect(addressedCast("the thing is, what now?", cast)).toBeUndefined();
   });
 });
 

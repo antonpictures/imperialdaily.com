@@ -7,12 +7,12 @@ import { useLiveStore } from "@/lib/live/liveStore";
 import { usePresence } from "@/lib/usePopIn";
 import { useMenuKeys } from "@/lib/useMenuKeys";
 import { menuItem, menuLabel, menuPanel, MenuCheck, Button } from "@/components/ui";
-import { listScreenSources, openScreenSettings, type ScreenSource } from "@/lib/platform";
+import { isDesktop, listScreenSources, openScreenSettings, type ScreenSource } from "@/lib/platform";
 import { cn } from "@/lib/cn";
 
-/** Desktop share menu, anchored to the Share button: every screen and window
- *  the shell can hand over, with thumbnails, one click each. The browser keeps
- *  its own native picker, so this only renders in the desktop app. */
+/** The share menu anchored to the Share button. Desktop lists every screen and
+ *  window the shell can hand over, with thumbnails. The browser never renders
+ *  this: it goes straight to the browser's own picker (no intermediate menu). */
 export function ScreenPicker({ rootRef, onPick }: {
   /** Wraps the trigger(s) and this panel: a press outside it closes the menu. */
   rootRef: RefObject<HTMLElement | null>;
@@ -28,14 +28,14 @@ export function ScreenPicker({ rootRef, onPick }: {
   // Fetched fresh on every open: a window opened a minute ago should be there.
   const [sources, setSources] = useState<ScreenSource[] | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open || !isDesktop) return;
     let live = true;
     setSources(null);
     void listScreenSources().then((s) => { if (live) setSources(s ?? []); });
     return () => { live = false; };
   }, [open]);
 
-  if (!mounted) return null;
+  if (!mounted || !isDesktop) return null;
   const screens = (sources ?? []).filter((s) => s.kind === "screen");
   const windows = (sources ?? []).filter((s) => s.kind !== "screen");
   const row = (s: ScreenSource) => (

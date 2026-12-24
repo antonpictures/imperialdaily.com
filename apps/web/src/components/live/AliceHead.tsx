@@ -24,6 +24,21 @@ const TRACK_WEIGHT = 0.2;
  *  clamp so she stays locked on the viewer instead of drifting into profile. */
 const TRACK_MAX_TURN = 0.1;
 
+/** Vertex indices of the under-chin fold in the shared GNM head topology
+ *  (every character's fitted pack uses this same template indexing). */
+const UNDER_CHIN_RANGES: readonly (readonly [number, number])[] = [
+  [1901, 1905], [1908, 1908], [3467, 3502], [3511, 3512], [3519, 3521], [3523, 3533], [3535, 3540],
+  [3547, 3547], [3549, 3549], [3562, 3574], [3584, 3585], [3590, 3593], [3612, 3612], [3618, 3619],
+  [3626, 3626], [3844, 3845], [3847, 3847], [3849, 3852], [3854, 3858], [3860, 3861], [3871, 3871],
+  [3959, 3965], [3971, 3976], [4110, 4111], [4232, 4232], [4250, 4251], [4271, 4274], [4276, 4294],
+  [4298, 4298], [4320, 4333], [4336, 4336], [8030, 8031], [9595, 9630], [9639, 9640], [9647, 9649],
+  [9651, 9661], [9664, 9668], [9677, 9677], [9690, 9702], [9712, 9713], [9718, 9721], [9740, 9740],
+  [9746, 9747], [9754, 9754], [9972, 9973], [9975, 9975], [9977, 9980], [9982, 9986], [9988, 9989],
+  [10088, 10093], [10099, 10104], [10238, 10239], [10360, 10360], [10378, 10379], [10399, 10402],
+  [10404, 10421], [10448, 10461], [10464, 10464], [12256, 12257], [12340, 12343], [12345, 12346],
+  [12369, 12374],
+];
+
 /** Sample the loop at time t (seconds), linearly between frames, ping-ponged:
  *  the GIF turns one way, so playing it back and then in reverse loops without
  *  the 3-second snap a jump from the last frame to the first would give. */
@@ -155,6 +170,30 @@ export function AliceHead({
       geometry.morphAttributes.position = morphs.map((m) => new THREE.BufferAttribute(m, 3));
       geometry.morphTargetsRelative = true;
       geometry.computeVertexNormals();
+      if (photoUV) {
+        // The fitted chin overhangs the neck in a tight fold whose normals
+        // point almost straight down — no key/fill light reaches it, so the
+        // fold draws a hard bent line under her chin on every character.
+        // Tilt those normals forward toward the neck's own normal so the
+        // crease catches the same light and shades out softly.
+        const nrmAttr = geometry.getAttribute("normal") as THREE.BufferAttribute;
+        const nrm = nrmAttr.array as Float32Array;
+        for (const [from, to] of UNDER_CHIN_RANGES) {
+          for (let i = from; i <= to; i++) {
+            const ny0 = nrm[i * 3 + 1]!;
+            const down = Math.max(0, Math.min(1, (-ny0 - 0.25) / 0.6));
+            if (down <= 0) continue;
+            const tx = nrm[i * 3]! * 0.45, ty = -0.12, tz = 0.96;
+            const tl = Math.hypot(tx, ty, tz) || 1;
+            const nx = nrm[i * 3]! * (1 - down) + (tx / tl) * down;
+            const ny = ny0 * (1 - down) + (ty / tl) * down;
+            const nz = nrm[i * 3 + 2]! * (1 - down) + (tz / tl) * down;
+            const len = Math.hypot(nx, ny, nz) || 1;
+            nrm[i * 3] = nx / len; nrm[i * 3 + 1] = ny / len; nrm[i * 3 + 2] = nz / len;
+          }
+        }
+        nrmAttr.needsUpdate = true;
+      }
       geometry.computeBoundingBox();
       const box = geometry.boundingBox!;
       const center = box.getCenter(new THREE.Vector3());

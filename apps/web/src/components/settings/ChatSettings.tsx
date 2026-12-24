@@ -10,7 +10,6 @@ import { ListGroup } from "@/components/ui";
 import { TalkLinks } from "@/components/flow/FlowSettings";
 import { ChatStatusLine } from "@/components/live/ChatStatus";
 import { Section } from "./Section";
-import { WhoAnswers, useDefaultBrain } from "./WhoAnswers";
 import { HistorySection } from "./HistorySection";
 import { SharedSettings } from "./SharedSettings";
 
@@ -20,7 +19,6 @@ import { SharedSettings } from "./SharedSettings";
 
 export function ChatSettings() {
   const { config } = useFlowConfig();
-  const answers = useDefaultBrain();
   return (
     <div className="flex flex-col gap-7">
       <ChatStatusLine id="set-chat-status" />
@@ -31,9 +29,6 @@ export function ChatSettings() {
           </ListGroup>
         </Section>
       )}
-      <Section id="set-chat-brain" title="Default">
-        <WhoAnswers id="chat-default" label="Who answers new chats" value={answers.brain} onPick={answers.pick} agents={false} />
-      </Section>
       <SharedSettings id="set-chat-shared" speaks />
       <ChatHistory />
     </div>

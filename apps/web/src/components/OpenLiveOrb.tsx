@@ -15,7 +15,7 @@ import type { MouthSpan } from "@companion/shared/speech/mouth";
 // is public/octocat-head/ and SpaceX Free ("cursor") is public/spacex-head/.
 // Carlton Free ("kiro") is public/carlton-head/, Maria / Jensen's Girlfriend
 // ("maria") public/maria-head/, and Solar SIFTA Free ("hermes") public/hermes-head/.
-const HEAD_3D: Readonly<Record<string, string>> = { alice: "alice", radius: "radius", "provider-inception": "inception", codex: "codex", copilot: "octocat", cursor: "spacex", kiro: "carlton", maria: "maria", hermes: "hermes" };
+const HEAD_3D: Readonly<Record<string, string>> = { alice: "alice", radius: "radius", "provider-inception": "inception", codex: "codex", copilot: "octocat", cursor: "spacex", kiro: "carlton", maria: "maria", hermes: "hermes", mandela: "mandela" };
 
 /** How opaque a thinking GIF is over the glass: fully, so the face reads as the
  *  character and nothing of the orb shows through it. */

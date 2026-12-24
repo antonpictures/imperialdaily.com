@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chooseScreenSource, listScreenSources } from "./platform";
+import { chooseScreenSource, listScreenSources, SCREEN_SYSTEM_PICKER_COPY, screenPickerTipFor } from "./platform";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -28,6 +28,18 @@ describe("listScreenSources", () => {
     expect(await listScreenSources()).toEqual([]);
     stub({ sources: async () => null });
     expect(await listScreenSources()).toEqual([]);
+  });
+});
+
+describe("screenPickerTipFor", () => {
+  const base = { desktop: false, mac: true, chrome: true, extended: true };
+  it("names the macOS system picker workaround only for browser Safari/Chrome on a Mac with an extended desktop", () => {
+    expect(screenPickerTipFor(base)).toBe(SCREEN_SYSTEM_PICKER_COPY);
+    expect(screenPickerTipFor({ desktop: false, mac: true, chrome: false, safari: true, extended: true })).toBe(SCREEN_SYSTEM_PICKER_COPY);
+    expect(screenPickerTipFor({ ...base, desktop: true })).toBeNull();
+    expect(screenPickerTipFor({ ...base, extended: false })).toBeNull();
+    expect(screenPickerTipFor({ ...base, chrome: false })).toBeNull();
+    expect(screenPickerTipFor({ ...base, mac: false })).toBeNull();
   });
 });
 

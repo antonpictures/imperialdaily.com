@@ -10,6 +10,7 @@ import { bundledCharactersDir, characterCards } from "./catalog.ts";
 const KEY_ORDER = [
   "id", "name", "aliases", "description", "desk", "voice", "ttsVoice", "ttsEngine",
   "brainProvider", "brainModel", "agentModel", "credit", "greeting", "portrait", "portraits", "thinkingPortrait",
+  "folder", "tools",
 ];
 const HEADINGS = ["## Who", "## Personality", "## Background", "## On the call"];
 const REQUIRED = ["id", "name", "description", "desk", "voice", "ttsVoice", "greeting"];
@@ -21,7 +22,7 @@ describe("bundled character cards", () => {
   it("all share one canonical slim format", () => {
     // Key-backed host characters are derived in memory, not card files.
     const cards = characterCards().filter((c) => !c.derived);
-    expect(cards.length).toBe(9);
+    expect(cards.length).toBe(10);
     for (const c of cards) {
       const raw = readFileSync(join(dir, c.id, "CHARACTER.md"), "utf8");
       const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1] ?? "";

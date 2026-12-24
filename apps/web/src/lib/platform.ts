@@ -45,6 +45,27 @@ export const openScreenSettings = async (): Promise<void> => {
 /** A screen or window the desktop shell can share, with a thumbnail for the picker. */
 export interface ScreenSource { id: string; name: string; kind: "screen" | "window"; thumbnail: string; displayId?: string; current?: boolean }
 
+/** Browser-only trap: on a Mac with an extended desktop (a TV or monitor beside
+ *  the laptop), macOS 27's system screen picker can show ONLY Cancel on the
+ *  external display — its Share button is never drawn (Chromium issues 590212012
+ *  and 590210090). In Chrome the page can't opt out of that picker; the fix is
+ *  Chrome's Use SCContentSharingPicker flag off (or the desktop app, which keeps
+ *  its own source list). */
+export const SCREEN_SYSTEM_PICKER_COPY = "macOS's screen picker can hide its Share button on an external display. In Safari, choose “Allow to Share Window” instead (it lists your open app windows). In Chrome, open chrome://flags/#use-sc-content-sharing-picker, set it to Disabled and relaunch — or use the Imperial Daily desktop app, which lists every screen and window itself.";
+
+export const screenPickerTipFor = (p: { desktop: boolean; mac: boolean; chrome: boolean; safari?: boolean; extended: boolean }): string | null =>
+  !p.desktop && p.mac && (p.chrome || p.safari === true) && p.extended ? SCREEN_SYSTEM_PICKER_COPY : null;
+
+/** The tip when this is a non-desktop Safari or Chrome on macOS with more than one display. */
+export const systemScreenPickerTip = (): string | null => {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return null;
+  const extended = (window.screen as Screen & { isExtended?: boolean } | undefined)?.isExtended === true;
+  const ua = navigator.userAgent;
+  const chrome = /Chrome\/|Chromium\//.test(ua);
+  const safari = /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\/|OPR\//.test(ua);
+  return screenPickerTipFor({ desktop: isDesktop, mac: isMac, chrome, safari, extended });
+};
+
 /** Screens + windows from the desktop shell, or null in the browser (where
  *  getDisplayMedia shows its own native picker instead). */
 export const listScreenSources = async (): Promise<ScreenSource[] | null> => {

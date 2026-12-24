@@ -11,7 +11,6 @@ desk: Coding
 voice: female, poised and warm; British, elegant and clear
 ttsVoice: bf_emma
 brainProvider: opencode-go
-brainModel: iceman-contributor-free
 credit: Cleopatra portrait — Tiffany Rothman
 greeting: She's already casting you.
 portrait: /portraits/opencode-1.png

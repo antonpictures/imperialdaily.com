@@ -32,7 +32,7 @@ const SECTIONS = [
   { id: "general", label: "General", icon: Settings2, Comp: GeneralSettings },
   { id: "chat", label: "Chat", sub: "Who answers, history", desc: modeCopy("chat").tagline, icon: MessageSquare, Comp: ChatSettings, group: "Modes" },
   { id: "flow", label: "Computer Use", sub: "Trigger, who answers", desc: modeCopy("flow").tagline, icon: Computer, Comp: FlowSettings, group: "Modes" },
-  { id: "models", label: "Cortex", sub: "Model, Agent, API key", icon: SlidersHorizontal, Comp: ModelsSettings, group: "Intelligence", shared: true },
+  { id: "models", label: "Cortex", sub: "Cast, coding agents, API keys", icon: SlidersHorizontal, Comp: ModelsSettings, group: "Intelligence", shared: true },
   { id: "capabilities", label: "Capabilities", sub: "Tools, skills, connectors", desc: "What whoever answers can use, your API key's model and coding agents alike.", icon: Blocks, Comp: CapabilitiesSettings, group: "Intelligence", shared: true, wide: true },
   { id: "memory", label: "Memory & People", sub: "Facts and people", desc: "Facts and people carried into every conversation, whoever answers.", icon: Brain, Comp: MemorySettings, Action: MemoryClearAll, group: "Intelligence", shared: true, wide: true },
   { id: "voice", label: "Audio", sub: "Language, voice, speech engine", desc: "How Imperial Daily hears and speaks, in every mode. Your whole voice pipeline runs on-device.", icon: AudioWaveform, Comp: VoiceSettings, group: "Audio", shared: true },

@@ -49,7 +49,7 @@ export function ParticipantsBar() {
   if (!onCall.some((c) => c.id === hostId)) onCall.unshift(host);
   // Guests to add, plus an agent character carrying its own brain (OpenCode
   // on Iceman) — except the agent bound right now, whose card leads the row.
-  const waiting = castEnabled ? cast.filter((c) => !participants.includes(c.id) && (!isAgentId(c.id) || (!!c.brainProvider && !!c.brainModel && boundAgent !== c.id))) : [];
+  const waiting = castEnabled ? cast.filter((c) => !participants.includes(c.id) && (!isAgentId(c.id) || (!!c.brainProvider && boundAgent !== c.id))) : [];
   /** The bound agent's own card, leading the row while it holds the floor.
    *  Not when it is also the host: the host chip below already shows it once. */
   const boundCard = boundAgent && boundAgent !== hostId ? byId.get(boundAgent) : undefined;

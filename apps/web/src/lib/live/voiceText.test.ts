@@ -2,7 +2,7 @@
 // junk filtering (turn detection), and TTS scrubbing.
 import assert from "node:assert";
 import { test } from "vitest";
-import { isJunk, isBackchannel, classifyInterruption, endsMidThought, stripMarkdown, toSpeech, speechPieces, SentenceChunker, MIN_TTS_CHARS, FIRST_TTS_CHARS, MAX_CHUNK_CHARS, splitLong, joinChunks, estimateSpeechMs, captionWindow, LISTENING, asksQuestion, stallWorthy } from "./voiceText.ts";
+import { isJunk, isBackchannel, classifyInterruption, spokenWordCount, endsMidThought, stripMarkdown, toSpeech, speechPieces, SentenceChunker, MIN_TTS_CHARS, FIRST_TTS_CHARS, MAX_CHUNK_CHARS, splitLong, joinChunks, estimateSpeechMs, captionWindow, LISTENING, asksQuestion, stallWorthy } from "./voiceText.ts";
 import type { LanguageCode } from "@companion/shared";
 import { captionWords } from "@companion/shared/speech/timing";
 
@@ -436,6 +436,16 @@ test("isBackchannel: laughs of any length and throat sounds are no words, real w
     ["es", "hija"], ["es", "jaja espera"], ["pt", "kkk para"], ["de", "haha, halt"], ["zh", "哈哈等一下"], ["ja", "ははは、ちょっと待って"], ["ko", "하하 잠깐만요"], ["hi", "हाहा रुको"],
   ];
   for (const [lang, t] of no) assert.equal(isBackchannel(t, lang as never), false, `${lang}: ${t}`);
+});
+
+test("spokenWordCount: three real words are game, one or two can be a mistake", () => {
+  assert.equal(spokenWordCount(""), 0);
+  assert.equal(spokenWordCount("  ...  "), 0);
+  assert.equal(spokenWordCount("wait"), 1);
+  assert.equal(spokenWordCount("hold on,"), 2);
+  assert.equal(spokenWordCount("uh huh right"), 3);
+  assert.equal(spokenWordCount("yeah yeah yeah."), 3);
+  assert.equal(spokenWordCount("Ha ha ha"), 0); // laughter is not three words
 });
 
 test("classifyInterruption: pure backchannels pass, strong cues cut, garbage does neither", () => {

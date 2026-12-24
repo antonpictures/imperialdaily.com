@@ -4,6 +4,7 @@ import type {
 import { screenPoint, shotPoint } from "./device.js";
 import { inputLock } from "./input-lock.js";
 import { irreversibleShell } from "./risk.js";
+import { blockedShell } from "./security.js";
 import type { ImagePart, OverlayMark, Pace, StreamSource, TextPart, Tool, ToolResult } from "./types.js";
 
 // Perception and control, as one flat action set over the device seam.
@@ -409,6 +410,8 @@ export function deviceTools(opts: DeviceToolOpts): Tool[] {
     consequential: (a) => irreversibleShell(a.command),
     promptGuidelines: ["Nothing stops a shell command once you call it, so say what you are running in the same breath, and do not run one they did not ask for."],
     async execute(args) {
+      const blocked = blockedShell(String(args.command ?? ""));
+      if (blocked) return { content: [text(blocked)], details: { code: 1, stdout: "", stderr: blocked } };
       const r = await device.shell(args.command);
       const out = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join("\n").slice(0, SHELL_OUTPUT_CAP);
       return { content: [text(out || (r.code === 0 ? "Done, with no output." : `Exit code ${r.code}, with no output.`))], details: r };

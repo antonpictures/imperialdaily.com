@@ -7,6 +7,7 @@ import { stt, modelsReady, loadModels, downloadModel, agreeTo, ModelsNotDownload
 import type { WeightFile } from "@/lib/live/weights";
 import { DownloadOffer } from "@/components/live/DownloadOffer";
 import { loadPipelineConfig, savePipelineConfig, onPipelineConfig, chooseVariant, LANGUAGE_DEFAULTS } from "@/lib/live/pipelineConfig";
+import { openOwnMic } from "@/lib/live/devices";
 import { deferDelete, usePendingDeletes } from "@/lib/deferredDelete";
 import { api } from "@/lib/api";
 import { isHosted } from "@/lib/hosted";
@@ -274,7 +275,7 @@ function Recorder({ onSaved }: { onSaved: () => void }) {
 
   const start = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true } });
+      const stream = await openOwnMic(undefined, { echoCancellation: false, noiseSuppression: true });
       const ctx = new AudioContext();
       const src = ctx.createMediaStreamSource(stream);
       const node = ctx.createScriptProcessor(4096, 1, 1);

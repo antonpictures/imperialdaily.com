@@ -6,13 +6,17 @@ import { chatStore, isRepeatTurn, turnKey } from "@/lib/chatStore";
 import { api } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { isAgentId, agentLabel, initialAgentModel } from "@companion/shared";
-import { chooseScreenSource, isDesktop, notifyDesktop, openScreenSettings, screenPermissionStatus } from "@/lib/platform";
+import { chooseScreenSource, isDesktop, notifyDesktop, openScreenSettings, screenPermissionStatus, systemScreenPickerTip } from "@/lib/platform";
 import { confirmMicGone, micMissing } from "./micFallback";
 import { LiveClient, type AgentId, type AgentMeta } from "./liveClient";
 import { CameraCapture } from "./cameraCapture";
 import { AudioPlayer } from "./audioPlayback";
 import { deviceOptions, micOptions, openOwnMic } from "./devices";
 import { VoiceEngine, type EnginePhase } from "./voiceEngine";
+import { holdVideo, mediaPausedForSpeech, pauseVideoForSpeech, playVideo, refreshMediaStatus, releaseVideoHold, resumeVideoAfterSpeech, videoHeld } from "./watchMedia";
+import { watchIntentFor } from "./watchIntent";
+import { WATCH_BUFFER_CHARS, WATCH_MIN_GAP_MS, WATCH_POLL_MS, WATCH_SWITCH_GRACE_MS, looksAddressed, trackSubject, watchCommentReason } from "./watchTogether";
+import { forNewVideo, isShush, loadWatchProfile, noteWatchOutcome, saveWatchProfile, watchHints } from "./watchProfile";
 import { loadPipelineConfig } from "./pipelineConfig";
 import { resolveSpeakerVoice } from "./voiceEngine";
 import { placeTurn } from "./turnRoute";
@@ -34,7 +38,7 @@ import { useUi } from "../uiStore";
 import { telemetry } from "../telemetry";
 import { MIC_COPY } from "./micCopy";
 import { shareReannounce } from "./shareAnnounce";
-import { lineEchoFor } from "./castPick";
+import { addressedCast, lineEchoFor } from "./castPick";
 import { agentPrefsOf, chatPrefsOf, setAgentPrefs, setChatPrefs, useSessionPrefs } from "../prefs";
 import { captionWords, heardText, wordsHeard } from "@companion/shared/speech/timing";
 
@@ -46,10 +50,17 @@ const SCREEN_PERM_COPY = "Screen Recording is not granted to this dev app. In th
  *  returns no source and getDisplayMedia rejects as cancelled — say what actually
  *  happened instead of blaming the user. */
 async function screenFailure(err: unknown): Promise<string> {
-  const status = await screenPermissionStatus();
-  if (["denied", "not-determined", "restricted"].includes(status)) return SCREEN_PERM_COPY;
   const name = (err as { name?: string } | null)?.name ?? "";
   const msg = String((err as Error | null)?.message ?? "");
+  // The browser's own picker: cancelling it is NotAllowedError too, and must not
+  // be mistaken for the desktop app's TCC denial below.
+  if (!isDesktop) {
+    const cancelled = name === "NotAllowedError" || name === "AbortError" || /cancel|permission|denied/i.test(msg);
+    if (cancelled) return systemScreenPickerTip() ?? "Screen share was cancelled.";
+    return systemScreenPickerTip() ?? "Screen share failed.";
+  }
+  const status = await screenPermissionStatus();
+  if (["denied", "not-determined", "restricted"].includes(status)) return SCREEN_PERM_COPY;
   if (name === "NotAllowedError" || name === "NotFoundError" || /permission|denied|no sources/i.test(msg)) return SCREEN_PERM_COPY;
   return "Screen share was cancelled.";
 }
@@ -183,6 +194,9 @@ export function useLiveSession(chatId: string) {
   const qc = useQueryClient();
   const boundAgent = useLiveStore((s) => s.boundAgent);
   const boundCwd = useLiveStore((s) => s.boundCwd);
+  const cast = useLiveStore((s) => s.cast);
+  const active = useLiveStore((s) => s.active);
+  const activeLineId = useLiveStore((s) => s.activeLine);
   const client = useRef<LiveClient | null>(null);
   const engine = useRef<VoiceEngine | null>(null);
   const player = useRef<AudioPlayer | null>(null);
@@ -203,6 +217,17 @@ export function useLiveSession(chatId: string) {
   const turnStartedAt = useRef(0); // notify "finished" only for turns that took real time
   const lastTurn = useRef<{ key: string; at: number } | null>(null); // one utterance reported twice must print/send once (chatStore.isRepeatTurn)
   const lastPreview = useRef({ text: "", at: 0 }); // predictive warm-up throttle
+  const watchBusyRef = useRef(false); // a watch-together decision is in flight
+  const watchVideoRef = useRef({ active: false, playing: false, url: "" });
+  const watchBufRef = useRef("");
+  const watchTopicRef = useRef<string[]>([]);
+  const watchSubjectRef = useRef(false);
+  const watchLastCommentRef = useRef(0);
+  const watchProfileRef = useRef(loadWatchProfile());
+  const watchCommentAtRef = useRef(0);      // when her last remark started voicing
+  const watchCommentWordsRef = useRef("");  // the video stretch it was about
+  const watchEvaluateRef = useRef<() => Promise<void>>(async () => {});
+  const watchQueueRef = useRef<(text: string) => void>(() => {});
   const cwdHealTried = useRef(false); // one self-heal re-bind per session when the server lost the folder
   // The first line_changed on a fresh socket can be the server's boot default,
   // before it processes the line the app already sent. Only that echo may be
@@ -254,6 +279,9 @@ export function useLiveSession(chatId: string) {
   // behind generation). The message stays the reveal target, but the next event
   // after that is a NEW remark and must open its own message.
   const serverTurnDone = useRef(false);
+  // A deferred speaker name for a server-initiated turn (watch-together checks):
+  // don't open an Activity bubble until there is actual speech to put in it.
+  const serverSpeakerName = useRef<string | null>(null);
   const serverMsg = useCallback(() => {
     const p = placeTurn({ turnless: true, serverTurnId: serverTurn.current, serverTurnDone: serverTurnDone.current, assistantId: assistantId.current });
     if (p.openNew || !serverTurn.current) {
@@ -347,6 +375,10 @@ export function useLiveSession(chatId: string) {
     // tab's lifetime so reopening Live is instant (no re-download / shader recompile).
     client.current = null; engine.current = null; camRef.current = null; screenRef.current = null;
     textBuf.current = ""; turnOpen.current = false; lastTurn.current = null;
+    watchBusyRef.current = false;
+    watchVideoRef.current = { active: false, playing: false, url: "" };
+    watchBufRef.current = ""; watchTopicRef.current = []; watchSubjectRef.current = false;
+    watchLastCommentRef.current = 0; watchCommentAtRef.current = 0; watchCommentWordsRef.current = "";
     // Keep `error` so the user sees why it ended; start() clears it next time.
     set({ active: false, phase: "off", textOnly: false, downloading: false, downloadPct: 0, cameraOn: false, screenOn: false, blurBg: false, muted: false, pttActive: false, cameraStream: null, screenStream: null, filesOpen: false, userCaption: "", userPartial: false, agentCaption: "", toolStatus: "", warming: false, permission: null, agentMeta: null, agentConnecting: false, todos: [], usage: null, terminals: {}, elicitation: null, typedQueue: [], screenPickerOpen: false, sharedSourceId: null, lostMicId: null, participants: ["alice"], activeSpeaker: "alice" });
   }, [chatId, set]);
@@ -424,17 +456,20 @@ export function useLiveSession(chatId: string) {
         const operatorLineName = st.lines?.find((l) => l.operator === id)?.name;
         const name = id === hostId && lineName ? lineName : operatorLineName ?? (id === "alice" ? st.assistantName : st.cast.find((c) => c.id === id)?.name ?? st.assistantName);
         // A reply to something you said lands in the turn you opened. A
-        // server-initiated turn (a guest's greeting) has none open — it gets
-        // its own message, so it never renames or overwrites the last reply.
+        // server-initiated turn (a guest's greeting, a watch remark, a quiet
+        // watch check) has none open — defer its speaker name until there is
+        // actual speech to put in a bubble, so a check that ends [quiet] can
+        // never leave an empty "Alice:" entry in Activity.
         if (turnOpen.current) { if (assistantId.current) chatStore.setSpeakerName(chatId, assistantId.current, name); }
-        else chatStore.setSpeakerName(chatId, target(true), name);
+        else serverSpeakerName.current = name;
         // The reply's voice follows the speaker's card: a clone profile is
         // synthesized by the agent service wherever this browser runs
         // (models.ts cloneTts via /api/voice/tts), so it passes through
         // untouched — never swapped for a stock voice. A stock id only the
         // user's engine family lists, else the user's own configured voice.
         const speakerCard = st.cast.find((c) => c.id === id);
-        engine.current?.setReplyVoice(resolveSpeakerVoice(voice, speakerEngine, speakerCard?.ttsSpeed));
+        const speakerSel = resolveSpeakerVoice(voice ?? speakerCard?.ttsVoice, speakerEngine ?? speakerCard?.ttsEngine, speakerCard?.ttsSpeed);
+        if (speakerSel) engine.current?.setReplyVoice(speakerSel);
         if (speakerEngine === "clone") warmCloneVoice(voice);
       },
       // The server brought someone onto the call (her tool): take the roster
@@ -461,7 +496,8 @@ export function useLiveSession(chatId: string) {
         // cue and reply must not borrow the previous speaker's voice while
         // waiting for a speaker_changed that only rides her first turn.
         const opCard = st.cast.find((c) => c.id === line.operator);
-        engine.current?.setReplyVoice(resolveSpeakerVoice(opCard?.ttsVoice, opCard?.ttsEngine, opCard?.ttsSpeed));
+        const opSel = resolveSpeakerVoice(opCard?.ttsVoice ?? (line.operator === "alice" || !opCard ? "af_heart" : undefined), opCard?.ttsEngine, opCard?.ttsSpeed);
+        if (opSel) engine.current?.setReplyVoice(opSel);
         if (opCard?.ttsEngine === "clone") warmCloneVoice(opCard.ttsVoice);
       },
       onParticipants: (ids) => {
@@ -552,9 +588,17 @@ export function useLiveSession(chatId: string) {
       // The server's authoritative bind result. The chips render optimistic client
       // state — this reconciles them against what the session ACTUALLY bound, so a
       // "workspace shown but agent never got it" mismatch can't ride silently.
-      onBoundState: (agentId, cwd, agentActive, healed) => {
-        const st = useLiveStore.getState();
-        if (agentId !== st.boundAgent) return; // stale echo from a superseded bind
+      onBoundState: (agentId, cwd, agentActive, healed, switched) => {
+        let st = useLiveStore.getState();
+        if (agentId !== st.boundAgent) {
+          // A bind the SERVER chose (calling "Elon" / "Octocat" switches the
+          // call to Cursor / Copilot): adopt it so the chips follow the agent
+          // actually answering. Anything else is a stale echo of a superseded
+          // client bind and is discarded.
+          if (!switched) return;
+          setConversationBind(chatId, agentId);
+          st = useLiveStore.getState();
+        }
         // The bound echo proves THIS session is live — re-announce shares
         // here too, so ordering never depends on onOpen alone. Idempotent:
         // the server just sets the flags true again.
@@ -586,6 +630,8 @@ export function useLiveSession(chatId: string) {
         if (e.type === "error") {
           set({ error: e.message, errorCode: e.code, agentConnecting: false });
           turnOpen.current = false;
+          watchBusyRef.current = false;
+          serverSpeakerName.current = null;
           // Ends the reply too when no done follows (an agent that failed to start).
           engine.current?.endAgentTurn();
           // Voice-first users hear the failure/recovery — speak the whole thing
@@ -594,7 +640,13 @@ export function useLiveSession(chatId: string) {
           return;
         }
         // Warm-up done → drop the "Warming up…" spinner; the first turn is now hot.
-        if (e.type === "status") { if (e.text === "ready") set({ warming: false }); return; }
+        // Any other status is a one-off notice (local fallback, compact-mode
+        // small context): show it, never bury it silently.
+        if (e.type === "status") {
+          if (e.text === "ready") set({ warming: false });
+          else if (e.text) toast(e.text);
+          return;
+        }
         // Out-of-band spoken status/filler (long-work cues): voice it, never persist
         // or reveal it in the transcript — it isn't part of the reply.
         if (e.type === "say") { engine.current?.say(e.text); return; }
@@ -605,16 +657,34 @@ export function useLiveSession(chatId: string) {
         // races ahead) — so an interrupt leaves the panel showing only what was said.
         // A typed-only call has no voice to pace it: the text is written as it arrives.
         if (e.type === "text_delta") {
+          if (!e.text) return;
+          const prevId = assistantId.current;
           target(turnless);
+          // A NEW server-initiated bubble (a watch remark) must start from an
+          // empty reveal accumulator: otherwise the prior remark's sentences
+          // are prefixed to this one and several remarks merge into one bubble.
+          if (assistantId.current !== prevId) resetTranscript();
+          if (watchBusyRef.current && !watchCommentAtRef.current) watchCommentAtRef.current = Date.now();
+          if (serverSpeakerName.current && assistantId.current) {
+            chatStore.setSpeakerName(chatId, assistantId.current, serverSpeakerName.current);
+            serverSpeakerName.current = null;
+          }
           if (engine.current) engine.current.feedAgentDelta(e.text);
           else { textBuf.current += e.text; chatStore.liveText(chatId, assistantId.current!, textBuf.current); }
           return;
         }
         // Reasoning streams into the transcript's work block (interleaved with tools).
-        if (e.type === "reasoning_delta") { closeSpokenSegment(); chatStore.liveReason(chatId, target(turnless), e.text); return; }
+        // A watch-together check's reasoning stays out of Activity: quiet checks must
+        // leave no bubble, and a spoken comment needs only its words.
+        if (e.type === "reasoning_delta") {
+          if (watchBusyRef.current) return;
+          closeSpokenSegment(); chatStore.liveReason(chatId, target(turnless), e.text); return;
+        }
         if (e.type === "done") {
           set({ toolStatus: "" });
           turnOpen.current = false;
+          watchBusyRef.current = false;
+          serverSpeakerName.current = null;
           engine.current?.endAgentTurn();
           // A long-running turn finished while you were in another app; quick
           // answers don't notify. Main shows it only if unfocused.
@@ -628,7 +698,10 @@ export function useLiveSession(chatId: string) {
           // message finished instead of releasing it: the next server event
           // opens a fresh one (placeTurn), so trailing words never reopen a
           // finished bubble as if it were a new remark.
-          if (assistantId.current) chatStore.liveFinish(chatId, assistantId.current);
+          if (assistantId.current) {
+            chatStore.liveFinish(chatId, assistantId.current);
+            chatStore.dropEmpty(chatId, assistantId.current);
+          }
           if (turnless) serverTurnDone.current = true;
           // A text-only call has no voice loop: the OS voice reads the finished
           // reply aloud (zero download), when the toggle is on.
@@ -644,12 +717,12 @@ export function useLiveSession(chatId: string) {
           engine.current?.endAgentStep();
           closeSpokenSegment(); // don't let the pre-tool text re-emit after the tool part
           set({ toolStatus: toolActive(e.tool, e.summary) });
-          chatStore.liveEvent(chatId, target(turnless), e);
+          if (!watchBusyRef.current) chatStore.liveEvent(chatId, target(turnless), e);
           return;
         }
         if (e.type === "tool_done") {
           set({ toolStatus: "" });
-          if (assistantId.current) chatStore.liveEvent(chatId, assistantId.current, e);
+          if (assistantId.current && !watchBusyRef.current) chatStore.liveEvent(chatId, assistantId.current, e);
           return;
         }
         // A file delivered by a tool: a visible clickable link/card in the
@@ -667,13 +740,13 @@ export function useLiveSession(chatId: string) {
           engine.current?.endAgentStep();
           closeSpokenSegment();
           set({ toolStatus: `${kindMeta(e.call.kind).active}: ${e.call.title}` });
-          chatStore.liveEvent(chatId, target(turnless), e);
+          if (!watchBusyRef.current) chatStore.liveEvent(chatId, target(turnless), e);
           return;
         }
         if (e.type === "acp_tool_update") {
           const s = e.delta.status;
           if (s === "completed" || s === "failed" || s === "canceled" || s === "rejected") set({ toolStatus: "" });
-          if (assistantId.current) chatStore.liveEvent(chatId, assistantId.current, e);
+          if (assistantId.current && !watchBusyRef.current) chatStore.liveEvent(chatId, assistantId.current, e);
           return;
         }
         // Live terminal output from a client-hosted ACP terminal → per-terminal
@@ -695,7 +768,7 @@ export function useLiveSession(chatId: string) {
         const src = source === "screen" ? (st.screenOn ? screenRef.current : null)
           : source === "camera" ? (st.cameraOn ? camRef.current : null)
           : st.cameraOn ? camRef.current : st.screenOn ? screenRef.current : null;
-        if (!src) { client.current?.frameResponse(reqId); return; }
+        if (!src) { client.current?.frameResponse(reqId, true); return; }
         let jpeg: Awaited<ReturnType<typeof src.captureHiRes>>;
         // A screen's small text needs more pixels than a face does; the camera
         // keeps its 1280.
@@ -795,6 +868,38 @@ export function useLiveSession(chatId: string) {
         // Entering "listening" clears the previous answer's caption so the user
         // sees themselves (or "Listening…") the moment they start talking.
         onPhase: (p: EnginePhase) => set(p === "listening" ? { phase: p, agentCaption: "", agentCaptionAt: [], agentCaptionStart: 0, agentCaptionMs: 0, toolStatus: "" } : { phase: p }),
+        // Pause the video playing in Chrome/Safari before she speaks, resume after.
+        beforeSpeak: () => pauseVideoForSpeech(),
+        afterSpeak: (immediate) => resumeVideoAfterSpeech(immediate),
+        // While a video plays, the mic hears its soundtrack: buffer it for the
+        // watch pacing instead of treating every sentence as a user turn. A
+        // short line clearly meant for her still comes through as a turn.
+        ambient: (text, isUser) => {
+          // A held video is deliberately paused by the owner: no soundtrack is
+          // playing, so every word the mic hears is the person talking to us.
+          if (videoHeld()) return false;
+          // Keep the watch gate on while WE hold the video paused for speech:
+          // the room's TV or a second video keeps playing, and its audio must
+          // not become a user turn just because our own pause stopped the
+          // browser's video. A user-paused video still hears the person.
+          const ours = mediaPausedForSpeech();
+          if (!watchVideoRef.current.playing && !ours) return false;
+          // The voiceprint says this is the enrolled user, not the video.
+          if (isUser) return false;
+          const st = useLiveStore.getState();
+          const lineName = st.lines?.find((l) => l.id === st.activeLine)?.name ?? "";
+          const names = [
+            st.assistantName,
+            lineName.split(/\s+/)[0]?.replace(/['’]s$/i, "") ?? "",
+            ...st.cast.map((c) => c.name.split(/\s+/)[0] ?? ""),
+          ].filter(Boolean);
+          if (looksAddressed(text, names)) return false;
+          // While she is speaking, a short interruption is the person taking
+          // the floor back (a video's own "wait" stays rare; barge-in matters).
+          if (ours && /^(?:wait|stop|no|hold on|hang on|actually|hey)\b/i.test(text.trim()) && text.trim().split(/\s+/).length <= 5) return false;
+          return true;
+        },
+        onAmbientText: (text) => watchQueueRef.current(text),
         onPartial: (text) => {
           set({ userCaption: text, userPartial: true, warming: false });
           // Predictive warm-up: once the interim has a few words, let the
@@ -882,6 +987,17 @@ export function useLiveSession(chatId: string) {
         onMicLost: () => { void fallBackMicRef.current(); },
       }, player.current ?? undefined);
       engine.current = eng;
+      // Give the engine the current speaker's card voice before the first turn:
+      // the thinking "Hmm…" and first listening cue must never fall back to the
+      // user's global clone (SpaceX Free) and sound like a man while Alice thinks.
+      {
+        const st0 = useLiveStore.getState();
+        const boundCard = st0.boundAgent ? st0.cast.find((c) => c.id === st0.boundAgent) : undefined;
+        const leadOp = st0.lines?.find((l) => l.id === st0.activeLine)?.operator ?? st0.participants[0] ?? st0.activeSpeaker ?? "alice";
+        const leadCard = boundCard ?? st0.cast.find((c) => c.id === leadOp);
+        const sel = resolveSpeakerVoice(leadCard?.ttsVoice ?? (leadOp === "alice" || !leadCard ? "af_heart" : leadCard.ttsVoice), leadCard?.ttsEngine, leadCard?.ttsSpeed);
+        if (sel) eng.setReplyVoice(sel);
+      }
       // How you talk is shared with Flow and Dictate: push to talk shuts the gate between holds.
       eng.setGate(useLiveStore.getState().talk.mode === "ptt");
       await eng.start(openMic);
@@ -1016,11 +1132,46 @@ export function useLiveSession(chatId: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [boundAgent, boundCwd]);
 
+  // Once the cast loads (or the line changes), make sure the live engine knows
+  // the current speaker's own voice even before their first speaker_changed.
+  // A bound agent's card wins: its turns answer as that character and its
+  // thinking cue must not borrow the line host's or the previous speaker's voice.
+  useEffect(() => {
+    const eng = engine.current;
+    if (!eng) return;
+    const st = useLiveStore.getState();
+    const boundCard = boundAgent ? cast.find((c) => c.id === boundAgent) : undefined;
+    const op = st.activeSpeaker || st.lines?.find((l) => l.id === activeLineId)?.operator || st.participants[0] || "alice";
+    const card = boundCard ?? cast.find((c) => c.id === op);
+    if (!card && op !== "alice") return;
+    const sel = resolveSpeakerVoice(card?.ttsVoice ?? "af_heart", card?.ttsEngine, card?.ttsSpeed);
+    if (sel && eng.currentPhase() !== "speaking") eng.setReplyVoice(sel);
+  }, [cast, activeLineId, boundAgent]);
+
   // A completed user turn: attach the freshest camera frame, send the text, and
   // reflect the exchange in the chat store (so it renders + persists like typing).
   // `typed`: the images a typed turn carries (a typed turn never waits on a modal).
   const handleUserText = useCallback(async (text: string, wordsAt: number[], speaker?: string, judged?: string, aside?: boolean, typed?: TypedDraft["images"], pasted?: boolean) => {
     stopBrowserVoice(); // typing cuts her off, like a barge-in cuts the voice loop
+    // A person just took a turn: watch remarks wait a full gap after it, so a
+    // video resuming right after the answer does not trigger a duplicate.
+    if (!aside) watchLastCommentRef.current = Date.now();
+    // Choose the likely answerer's card voice before the frame awaits and the
+    // thinking cue: a cast member named in the utterance wins (aliases
+    // included), else a bound agent's card, else the engine keeps its current
+    // voice. Without this the cue borrowed the previous speaker's or the
+    // user's global clone voice (SpaceX Free's male clone) while Octocat thought.
+    {
+      const stVoice = useLiveStore.getState();
+      const boundCard = stVoice.boundAgent ? stVoice.cast.find((c) => c.id === stVoice.boundAgent) : undefined;
+      const onCall = new Set([...(stVoice.participants ?? []), ...(stVoice.boundAgent ? [stVoice.boundAgent] : [])]);
+      const addressed = addressedCast(text, stVoice.cast.filter((c) => c.id !== stVoice.boundAgent && onCall.has(c.id)));
+      const card = addressed ?? boundCard;
+      if (card) {
+        const sel = resolveSpeakerVoice(card.ttsVoice, card.ttsEngine, card.ttsSpeed);
+        if (sel) engine.current?.setReplyVoice(sel);
+      }
+    }
     // One utterance, one turn: the same words arriving again within a breath is
     // the same speech delivered twice (the agent already has it, and the
     // Activity would print it twice) — drop the copy before it sends or shows.
@@ -1034,6 +1185,19 @@ export function useLiveSession(chatId: string) {
     // answer to that modal — NOTHING falls through to the agent as a prompt (a stray
     // "mmm" mid-approval must never become a coding turn).
     if (!typed && answerModalByVoice(text)) return;
+    // What watching together has taught her: a reply soon after her remark
+    // means it landed; "be quiet" means stop commenting on this video.
+    if (!typed && !aside) {
+      if (watchCommentAtRef.current && Date.now() - watchCommentAtRef.current < 8000) {
+        watchProfileRef.current = noteWatchOutcome(watchProfileRef.current, "liked", watchCommentWordsRef.current);
+        saveWatchProfile(watchProfileRef.current);
+        watchCommentAtRef.current = 0;
+      }
+      if (isShush(text)) {
+        watchProfileRef.current = noteWatchOutcome(watchProfileRef.current, "shushed", watchCommentWordsRef.current);
+        saveWatchProfile(watchProfileRef.current);
+      }
+    }
     // Attach the freshest frame from every active visual source (camera + screen
     // can both be on), inline with the turn so the model sees exactly this moment.
     const st0 = useLiveStore.getState();
@@ -1049,8 +1213,13 @@ export function useLiveSession(chatId: string) {
     // Ended while the frames were grabbed: no turn, or it opens a reply nothing ends.
     if (tornDown.current) return;
     if (typed) fact.current.typedTurns++;
+    // The owner's own words command the video: hold it before the reply, or
+    // release the hold and play on explicit request. Applies to every character.
+    const intent = watchIntentFor(text, videoHeld());
+    if (intent === "hold") void holdVideo();
+    else if (intent === "play") void playVideo();
     telemetry.track("onboarding_step", { step: "first_call_turn" });
-    client.current?.userText(text, frames, wordsAt, speaker, aside, !!typed, typed ? undefined : engine.current?.ownAudioEndedAt(), pasted);
+    client.current?.userText(text, frames, wordsAt, speaker, aside, !!typed, typed ? undefined : engine.current?.ownAudioEndedAt(), pasted, videoHeld() || intent === "hold", intent === "play");
     turnStartedAt.current = Date.now();
     turnOpen.current = true;
     textBuf.current = "";
@@ -1081,12 +1250,91 @@ export function useLiveSession(chatId: string) {
     // was cleared as this turn opened, so this lands where onSpeaker would.
     if (bound) {
       chatStore.setSpeakerName(chatId, assistantId.current, agentLabel(bound));
-      if (boundCard) {
-        engine.current?.setReplyVoice(resolveSpeakerVoice(boundCard.ttsVoice, boundCard.ttsEngine, boundCard.ttsSpeed));
-        if (boundCard.ttsEngine === "clone") warmCloneVoice(boundCard.ttsVoice);
-      }
     }
   }, [chatId, set, answerModalByVoice]);
+
+  /** Ask the server for a watch-together commentary decision when the pacing
+   *  gate says it is time (subject shift after the minimum gap, or max quiet).
+   *  Only from a genuinely idle floor: a reply in progress is never cut. */
+  const maybeWatchComment = useCallback(async () => {
+    const v = watchVideoRef.current;
+    // The owner is holding the video paused to discuss: nobody comments unprompted.
+    if (videoHeld()) return;
+    if (!v.playing || watchBusyRef.current || turnOpen.current || tornDown.current || !client.current?.ready) return;
+    const p = watchProfileRef.current;
+    if (p.muted) return;
+    const phase = engine.current?.currentPhase() ?? useLiveStore.getState().phase;
+    if (phase !== "idle" && phase !== "listening") return;
+    const st = useLiveStore.getState();
+    if (st.permission || st.elicitation) return;
+    const text = watchBufRef.current.trim();
+    const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+    if (!watchLastCommentRef.current) watchLastCommentRef.current = Date.now();
+    const now = Date.now();
+    const reason = watchCommentReason({ playing: v.playing, words, now, lastCommentAt: watchLastCommentRef.current, subjectChanged: watchSubjectRef.current, minGapMs: p.minGapMs, maxQuietMs: p.maxQuietMs });
+    if (!reason) return;
+    const since = now - watchLastCommentRef.current;
+    watchBusyRef.current = true;
+    watchLastCommentRef.current = Date.now();
+    watchSubjectRef.current = false;
+    watchCommentWordsRef.current = text;
+    watchBufRef.current = "";
+    // Text only: the transcript is what she is watching; a screen frame would
+    // push an already-tight context window over the edge.
+    client.current.watchContext(text, undefined, since, reason, watchHints(p));
+  }, []);
+  watchEvaluateRef.current = maybeWatchComment;
+
+  /** Ambient audio from a playing video: accumulate it and maybe comment. */
+  const queueWatchAudio = useCallback((text: string) => {
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    watchBufRef.current = `${watchBufRef.current} ${clean}`.trim().slice(-WATCH_BUFFER_CHARS);
+    const next = trackSubject(watchTopicRef.current, clean);
+    watchTopicRef.current = next.topic;
+    if (next.changed) watchSubjectRef.current = true;
+    if (!watchLastCommentRef.current) watchLastCommentRef.current = Date.now();
+    void maybeWatchComment();
+  }, [maybeWatchComment]);
+  watchQueueRef.current = queueWatchAudio;
+
+  // Poll whether a video is playing in Chrome/Safari while the call is live, so
+  // the next mic transcript can be routed as video audio or as the person.
+  useEffect(() => {
+    if (!active) {
+      watchVideoRef.current = { active: false, playing: false, url: "" };
+      watchBufRef.current = ""; watchTopicRef.current = []; watchSubjectRef.current = false;
+      watchLastCommentRef.current = 0; watchBusyRef.current = false;
+      return;
+    }
+    let cancelled = false;
+    // A new call starts unmuted: asking for quiet lasts for that video, not forever.
+    watchProfileRef.current = forNewVideo(watchProfileRef.current);
+    const tick = async () => {
+      const st = await refreshMediaStatus().catch(() => ({ playing: false, active: false, url: "" }));
+      if (cancelled) return;
+      const prev = watchVideoRef.current;
+      const now = Date.now();
+      if (st.active || st.playing) {
+        const switched = prev.active && !!st.url && !!prev.url && st.url !== prev.url;
+        if (switched) watchProfileRef.current = forNewVideo(watchProfileRef.current);
+        if (!prev.active || switched) {
+          watchBufRef.current = "";
+          watchTopicRef.current = [];
+          watchSubjectRef.current = false;
+          // A new video may be commented on sooner; the same video runs on the normal clock.
+          watchLastCommentRef.current = switched ? now - (WATCH_MIN_GAP_MS - WATCH_SWITCH_GRACE_MS) : now;
+        }
+        watchVideoRef.current = { active: true, playing: st.playing, url: st.url || prev.url };
+        if (st.playing) void watchEvaluateRef.current();
+      } else {
+        watchVideoRef.current = { active: false, playing: false, url: st.url || "" };
+      }
+    };
+    void tick();
+    const iv = setInterval(() => { void tick(); }, WATCH_POLL_MS);
+    return () => { cancelled = true; clearInterval(iv); void releaseVideoHold(); };
+  }, [active]);
 
   // Typed messages wait their turn: sent once the reply is over and the user is
   // not talking, a hold is not pending and no ask is open, one at a time. Typing
@@ -1249,7 +1497,7 @@ export function useLiveSession(chatId: string) {
         featureUsed("n_camera_on");
         fact.current.camera = true;
         client.current?.control("camera_on");
-        set({ cameraOn: true, cameraStream: camera.getStream() ?? null });
+        set({ error: undefined, cameraOn: true, cameraStream: camera.getStream() ?? null });
       } else {
         client.current?.control("camera_off");
         camRef.current?.stop();
@@ -1270,6 +1518,12 @@ export function useLiveSession(chatId: string) {
 
   const shareScreen = useCallback(async (sourceId?: string): Promise<boolean> => {
     if (isDesktop && sourceId) await chooseScreenSource(sourceId);
+    // On the web we can't list sources: ask for a window (Chrome opens its
+    // picker on the Window tab; Safari ignores the hint and asks its own
+    // Allow prompt — choose "Allow to Share Window" there). The macOS system
+    // screen picker can hide its Share button on an external display, so
+    // window sharing is the one that works from a browser on every display.
+    const surface = isDesktop ? undefined : "window" as const;
     const cap = new CameraCapture();
     screenRef.current = cap;
     try {
@@ -1279,7 +1533,7 @@ export function useLiveSession(chatId: string) {
         try { screenRef.current?.stop(); } catch { /* */ }
         screenRef.current = null;
         set({ screenOn: false, screenStream: null, sharedSourceId: null });
-      });
+      }, surface);
     } catch (e) {
       try { cap.stop(); } catch { /* */ }
       screenRef.current = null;
@@ -1292,13 +1546,14 @@ export function useLiveSession(chatId: string) {
     featureUsed("n_screen_on");
     fact.current.screen = true;
     client.current?.control("screen_on");
-    set({ screenOn: true, screenStream: cap.getStream() ?? null, sharedSourceId: sourceId ?? null });
+    set({ error: undefined, screenOn: true, screenStream: cap.getStream() ?? null, sharedSourceId: sourceId ?? null });
     return true;
   }, [set]);
 
-  // The Share button: stops a running share; otherwise on the desktop it opens
-  // the screen/window list (two clicks: button, then the item), and in a
-  // browser it goes straight to the native picker.
+  // The Share button: stops a running share; otherwise opens the share menu
+  // on desktop (our own list of screens/windows). In the browser there is no
+  // list we can enumerate, so it goes straight to the browser's own picker —
+  // one popup listing every screen, window and tab.
   const toggleScreen = useCallback(async () => {
     if (useLiveStore.getState().screenOn) {
       if (screenBusy.current) return;
@@ -1306,16 +1561,29 @@ export function useLiveSession(chatId: string) {
       try { stopScreenShare(); } finally { screenBusy.current = false; }
       return;
     }
-    if (isDesktop) { set({ screenPickerOpen: !useLiveStore.getState().screenPickerOpen }); return; }
-    if (screenBusy.current) return; // ignore a double-tap while the previous toggle resolves
-    screenBusy.current = true;
-    try { await shareScreen(); } finally { screenBusy.current = false; }
-  }, [shareScreen, stopScreenShare, set]);
+    if (!isDesktop) {
+      if (screenBusy.current) return;
+      screenBusy.current = true;
+      try { await shareScreen(); } finally { screenBusy.current = false; }
+      return;
+    }
+    set({ screenPickerOpen: !useLiveStore.getState().screenPickerOpen });
+  }, [stopScreenShare, set, shareScreen]);
 
   // The chevron while sharing: open or close the list without touching the share.
-  const openScreenMenu = useCallback(() => {
+  // On web, reopen the browser's picker to switch source.
+  const openScreenMenu = useCallback(async () => {
+    if (!isDesktop) {
+      if (screenBusy.current) return;
+      screenBusy.current = true;
+      try {
+        stopScreenShare();
+        await shareScreen();
+      } finally { screenBusy.current = false; }
+      return;
+    }
     set({ screenPickerOpen: !useLiveStore.getState().screenPickerOpen });
-  }, [set]);
+  }, [set, stopScreenShare, shareScreen]);
 
   // A pick from the list: share that screen/window, switching straight over
   // from a running share. The list closes first; a failure surfaces as before.

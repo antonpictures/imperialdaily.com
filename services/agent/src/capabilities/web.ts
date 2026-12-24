@@ -1,9 +1,14 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
+import { accessSync, constants as fsConstants } from "node:fs";
+import { homedir } from "node:os";
 import { isIP } from "node:net";
+import { delimiter, join } from "node:path";
 import { Agent } from "undici";
 import { z, type ZodRawShape } from "zod";
 import { exaSearch } from "../exa.js";
+import { isHostedProfile } from "./groups.js";
 import type { Tool, ToolResult } from "./types.js";
 
 const text = (t: string): ToolResult<null> => ({ content: [{ type: "text", text: t }], details: null });
@@ -141,5 +146,70 @@ const fetchUrl: Tool<{ url: string }, null> = {
   },
 };
 
+const isExecutable = (p: string): boolean => {
+  try { accessSync(p, fsConstants.X_OK); return true; } catch { return false; }
+};
+
+/** Obscura headless browser, if installed. Checked per call so a fresh install
+ *  works without restarting the agent. Only the local install may use it: the
+ *  hosted profile has no access to the host's binaries. */
+export function obscuraBinary(): string | null {
+  if (isHostedProfile()) return null;
+  const explicit = process.env.OBSCURA_BIN?.trim();
+  if (explicit && isExecutable(explicit)) return explicit;
+  const dirs = [...(process.env.PATH ?? "").split(delimiter), join(homedir(), ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"].filter(Boolean);
+  for (const dir of dirs) {
+    const p = join(dir, "obscura");
+    if (isExecutable(p)) return p;
+  }
+  return null;
+}
+
+// Renders a public page in Obscura's own headless browser (no user profile or
+// cookies) and returns readable output. The SSRF guard runs first, the browser
+// also refuses private addresses by default, and the child is killed on abort.
+const browsePage: Tool<{ url: string; format?: "markdown" | "text" | "links" }, null> = {
+  name: "browse_page",
+  group: "web",
+  description: "Open a public web page in a real headless browser (renders JavaScript) and return its readable markdown, plain text, or links. Use when fetch_url returns an empty/script-only page, when content loads dynamically, or when you need the page's links.",
+  parameters: params({
+    url: z.string().describe("The absolute http(s) URL to open"),
+    format: z.enum(["markdown", "text", "links"]).optional().describe("What to return: markdown (default), plain text, or links"),
+  }),
+  readOnly: true,
+  available: () => !isHostedProfile() && !!obscuraBinary(),
+  async execute(args, ctx) {
+    const emit = ctx?.emit ?? (() => {});
+    const id = randomUUID();
+    const raw = String(args.url ?? "").trim();
+    await emit({ type: "tool_start", id, tool: "browse_page", summary: raw });
+    let url: URL;
+    try { url = new URL(raw); } catch { await emit({ type: "tool_done", id, detail: "bad url" }); return text(`"${raw}" is not a valid URL.`); }
+    if (url.protocol !== "http:" && url.protocol !== "https:") { await emit({ type: "tool_done", id, detail: "blocked" }); return text("Only http(s) URLs are allowed."); }
+    const vetted = await resolvePublicAddrs(url.hostname);
+    if (!vetted) { await emit({ type: "tool_done", id, detail: "blocked" }); return text("That host is not allowed (private/loopback/metadata address)."); }
+    const bin = obscuraBinary();
+    if (!bin) { await emit({ type: "tool_done", id, detail: "unavailable" }); return text("The headless browser is not installed on this machine; use fetch_url instead."); }
+    const format = args.format === "text" || args.format === "links" ? args.format : "markdown";
+    const argv = ["fetch", "--dump", format, "--timeout", "20", "--quiet", "--", url.href];
+    try {
+      const out = await new Promise<string>((resolve, reject) => {
+        execFile(bin, argv, { timeout: 25_000, maxBuffer: 4 * 1024 * 1024, signal: ctx?.signal, env: { ...process.env, PATH: [join(homedir(), ".local", "bin"), process.env.PATH ?? ""].join(delimiter) } }, (err, stdout, stderr) => {
+          if (err) reject(Object.assign(err, { stderr }));
+          else resolve(stdout);
+        });
+      });
+      const body = (format === "markdown" ? out.replace(/\n{3,}/g, "\n\n").trim() : out.trim()).slice(0, 20_000);
+      await emit({ type: "tool_done", id, detail: `${body.length} chars` });
+      return text(body || "(no readable text found)");
+    } catch (e: any) {
+      if (ctx?.signal?.aborted) { await emit({ type: "tool_done", id, detail: "cancelled" }); return text("Cancelled."); }
+      const detail = String(e?.stderr ?? e?.message ?? e).trim().slice(0, 160);
+      await emit({ type: "tool_done", id, detail: "error" });
+      return text(`Could not browse that page: ${detail || "timed out"}`);
+    }
+  },
+};
+
 /** The worker's own tools. */
-export const WORKER_TOOLS: Tool[] = [webSearch, fetchUrl];
+export const WORKER_TOOLS: Tool[] = [webSearch, fetchUrl, browsePage];

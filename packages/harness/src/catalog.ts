@@ -2,7 +2,6 @@ import fs from "node:fs"
 import path from "node:path"
 import type { ModelInfo } from "./types"
 import { cacheDir } from "./paths"
-import { MODEL_SNAPSHOT } from "./registry"
 
 const TTL = 24 * 60 * 60 * 1000
 const cachePath = () => path.join(cacheDir(), "models.json")
@@ -43,8 +42,10 @@ async function loadCatalog(): Promise<Record<string, any> | null> {
   }
 }
 
-function snapshot(providerId: string): ModelInfo[] {
-  return (MODEL_SNAPSHOT[providerId] ?? []).map((id) => ({ id, name: id, providerId }))
+/** No baked-in model list: when no catalog is reachable the provider's own
+ *  live endpoint (or a typed model id) is the only source. */
+function snapshot(_providerId: string): ModelInfo[] {
+  return []
 }
 
 /** Raw models.dev metadata map ({ modelId -> meta }) for a provider, used to enrich live ids. */

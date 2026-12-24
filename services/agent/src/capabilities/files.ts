@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkpointed, lineDelta } from "./checkpoints.js";
+import { sensitivePath } from "./security.js";
 import type { Tool, ToolCtx, ToolResult } from "./types.js";
 
 // File tools, scoped to the conversation's workspace folder, or for Flow to the
@@ -88,7 +89,12 @@ const namesHomeFolder = (rel: string): boolean =>
  */
 export function within(ctx: Pick<ToolCtx, "workspace" | "fence">, rel: string, homeDir: string = homedir()): string {
   const fence = root(ctx);
-  if (!ctx.fence) return confine(fence, rel) ?? fail("That path is outside the workspace folder, which is not allowed.");
+  if (!ctx.fence) {
+    const abs = confine(fence, rel) ?? fail("That path is outside the workspace folder, which is not allowed.");
+    const secret = sensitivePath(abs, homeDir);
+    if (secret) fail(`That path is protected: ${secret}.`);
+    return abs;
+  }
   const tilde = rel === "~" || rel.startsWith("~/") || rel.startsWith("~\\");
   const atRoot = fence === path.parse(fence).root;
   const homeNamed = !tilde && !path.isAbsolute(rel) && atRoot && namesHomeFolder(rel);
@@ -101,7 +107,10 @@ export function within(ctx: Pick<ToolCtx, "workspace" | "fence">, rel: string, h
       : homeNamed
         ? path.join(homeDir, rel)
         : path.join(path.relative(fence, ctx.workspace?.().trim() || homeDir), rel);
-  return confine(fence, target) ?? fail("That path is outside your home folder, which is not allowed.");
+  const abs = confine(fence, target) ?? fail("That path is outside your home folder, which is not allowed.");
+  const secret = sensitivePath(abs, homeDir);
+  if (secret) fail(`That path is protected: ${secret}.`);
+  return abs;
 }
 
 /** ── Read-before-edit tracking (opencode-go's edit.go guard) ──────────────

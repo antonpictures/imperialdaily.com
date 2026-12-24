@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  ReplyGuard, openerKey, asksForDetail, asksForTime, collapseRepeat, isMetaSentence,
+  ReplyGuard, openerKey, asksForDetail, asksForTime, collapseRepeat, isMetaSentence, isIdentityDisclaimer,
   claimsUnbackedAction, looksLikeRequest, retryNoteFor, unseenClaim, ownerInThirdPerson,
   toSecondPerson, sameSentence, isFabricatedQuote, reactsTo, isNarratorSentence,
   isPurpleSentence, isFillerSentence, isFillerOnly, needsFillerRetry, applyPhraseRewrites, stripTemplateTokens, echoGate,
@@ -32,6 +32,8 @@ const TEXTS = [
   "what time is it?", "Got it, I'll keep that time in mind for any scheduling questions.",
   "[warm] Hello there friend.", "(stage direction) Hello.",
   "Mr. Smith said hi. Nice to meet Dr. Lee.", "Yeah. Yeah, that's very instagram.",
+  "I'm just a computer trying to be helpful.", "I'm just a computer guy who likes rockets.",
+  "I'm just an AI here to help.", "Asking if your name is Elon mid-quiz is wild.Asking if your name is Elon mid-quiz is wild.",
 ];
 
 describe.skipIf(!nat)("alice-say parity with the TypeScript guards", () => {
@@ -42,6 +44,7 @@ describe.skipIf(!nat)("alice-say parity with the TypeScript guards", () => {
       expect(nat.asksForTime(t), t).toBe(asksForTime(t));
       expect(nat.collapseRepeat(t), t).toBe(collapseRepeat(t));
       expect(nat.isMetaSentence(t), t).toBe(isMetaSentence(t));
+      expect(nat.isIdentityDisclaimer(t), t).toBe(isIdentityDisclaimer(t));
       expect(nat.claimsUnbackedAction(t), t).toBe(claimsUnbackedAction(t));
       expect(nat.looksLikeRequest(t), t).toBe(looksLikeRequest(t));
       expect(nat.retryNoteFor(t), t).toBe(retryNoteFor(t));
@@ -62,6 +65,10 @@ describe.skipIf(!nat)("alice-say parity with the TypeScript guards", () => {
       expect(nat.reactsTo(t), t).toBe(reactsTo(t));
       expect(nat.unseenClaim(t, ["screen"]), t).toBe(unseenClaim(t, ["screen"]));
       expect(nat.isFabricatedQuote(t, ["hello there"], "hi"), t).toBe(isFabricatedQuote(t, ["hello there"], "hi"));
+    }
+    for (const t of ["George is showing me his desktop.", "Those files are what George has saved.", "George's files are ready.", "George looks calm.", "He looks focused and George is here.", "George isn't here."]) {
+      expect(nat.toSecondPerson(t, "George"), t).toBe(toSecondPerson(t, "George"));
+      expect(nat.toSecondPerson(t, "Alice"), t).toBe(toSecondPerson(t, "Alice"));
     }
     expect(nat.sameSentence("hello there friend now ok", "hello there friend now ok"))
       .toBe(sameSentence("hello there friend now ok", "hello there friend now ok"));
@@ -94,6 +101,8 @@ describe.skipIf(!nat)("alice-say parity with the TypeScript guards", () => {
       { name: "token-emdash", opts: { userText: "hi" }, chunks: ["Hello —<|im_", "end|>junk"] },
       { name: "runaway", opts: { userText: "hi" }, chunks: Array.from({ length: 12 }, () => "yeah, ") },
       { name: "reasoning-mid", opts: { userText: "who is Alva?" }, chunks: ["Nice to talk to you. Here's a thinking process for responding: Analyze the Request now"] },
+      { name: "identity-disclaimer", opts: { userText: "who are you?" }, chunks: ["I'm not you, you know. I'm just a computer trying to be helpful. I'm SpaceX Free."] },
+      { name: "duplicate-no-space", opts: { userText: "hey" }, chunks: ["Asking if your name is Elon mid-quiz is wild.Asking if your name is Elon mid-quiz is wild."] },
     ];
     for (const sc of scenarios) {
       const tsMoods: string[] = [];

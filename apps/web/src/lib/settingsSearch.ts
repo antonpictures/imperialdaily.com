@@ -67,10 +67,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { label: "Typing at cursor", keywords: "how text goes in paste type it out typing insertion insert clipboard put back restore timing modifier dictate flow", tab: "general", anchor: "set-general-typing" },
   { label: "Put my clipboard back", keywords: "restore clipboard keep pasted text paste copy", tab: "general", anchor: "set-general-clipboard" },
 
-  { label: "Who answers by default", keywords: "default brain who thinks who answers new calls api key coding agent claude code codex cursor new chats flow dictate", tab: "models", anchor: "set-models-default" },
-  { label: "Provider & API key", keywords: "byok key openai anthropic paste remove default", tab: "models", anchor: "set-models-provider" },
-  { label: "Model", keywords: "llm live model vision reasoning default", tab: "models", anchor: "set-models-model" },
-  { label: "Reasoning effort", keywords: "thinking speed latency", tab: "models", anchor: "set-models-effort" },
+  { label: "Cast — character, provider, model", keywords: "cast character provider model line alice nelson local ollama api key byok key openai anthropic paste remove", tab: "models", anchor: "set-general-lines" },
+  { label: "API key", keywords: "byok key openai anthropic paste remove provider", tab: "models", anchor: "set-models-provider" },
 
   { label: "Language", keywords: `${LANGUAGE_WORDS} speak reply multilingual translate`, tab: "voice", anchor: "set-voice-language" },
   { label: "Voice", keywords: "speaker who speaks answers preview sample listen female male accent american british pick", tab: "voice", anchor: "set-voice-voice" },
@@ -104,7 +102,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { label: "Narrate agent progress", keywords: "spoken steps plan voice call flow coding agent working progress", tab: "voice", anchor: "set-voice-narrate", app: true },
 
   { label: "Chat ready for a call", keywords: "status readiness voice models download api key agent install sign in microphone", tab: "chat", anchor: "set-chat-status" },
-  { label: "Who answers in Chat", keywords: "brain agent model api key coding agent new chats default", tab: "chat", anchor: "set-chat-brain" },
   { label: "Chat history", keywords: "conversations sessions past keep retention days clear all delete", tab: "chat", anchor: "set-chat-history" },
   { label: "Chat's shared settings", keywords: "language voice narrate speech engine linked", tab: "chat", anchor: "set-chat-shared" },
 

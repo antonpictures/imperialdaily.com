@@ -294,9 +294,9 @@ export function InCall(props: InCallProps) {
               devices={cams} activeId={camId} onPick={setCam} kind="Camera" />
             {BACKGROUND_BLUR_ENABLED && <IconBtn on={blurBg} label={blurBg ? "Blur background: on" : "Blur background: off"} keys="B" onClick={toggleBlur} icon={WandSparkles} />}
             <div ref={shareRef} className="relative flex items-center">
-              <IconBtn on={screenOn} label={screenOn ? "Stop sharing screen" : "Share screen"} keys="S" onClick={() => void toggleScreen()}
-                icon={screenOn ? ScreenShareOff : ScreenShare} menuOpen={isDesktop && !screenOn ? pickerOpen : undefined} />
-              {isDesktop && screenOn && openScreenMenu && (
+              <IconBtn on={screenOn} label={screenOn ? "Stop sharing screen" : isDesktop ? "Share screen" : "Share a window"} keys="S" onClick={() => void toggleScreen()}
+                icon={screenOn ? ScreenShareOff : ScreenShare} menuOpen={!screenOn ? pickerOpen : undefined} />
+              {screenOn && openScreenMenu && (
                 <Tooltip label="Switch screen or window" className="-mr-1.5">
                   <button type="button" aria-haspopup="menu" aria-expanded={pickerOpen} aria-label="Switch screen or window"
                     onClick={() => void openScreenMenu()}
@@ -305,7 +305,7 @@ export function InCall(props: InCallProps) {
                   </button>
                 </Tooltip>
               )}
-              {isDesktop && pickScreenSource && (
+              {pickScreenSource && (
                 <ScreenPicker rootRef={shareRef} onPick={(id) => void pickScreenSource(id)} />
               )}
             </div>

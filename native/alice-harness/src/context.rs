@@ -86,6 +86,9 @@ fn static_window(model_lower: &str) -> Option<u64> {
         ("gemini-2.0", 1_048_576),
         ("gemini-1.5", 2_097_152),
         ("gemini", 1_048_576),
+        // Mercury 3 is advertised with a 1M context; the unknown-remote
+        // default of 32k was dropping half of long live calls every turn.
+        ("mercury-3", 1_048_576),
         ("gpt-5", 400_000),
         ("gpt-4.1", 1_047_576),
         ("gpt-4o", 128_000),
@@ -273,6 +276,7 @@ mod tests {
         assert_eq!(window_for("claude-sonnet-4", None, false).0, 200_000);
         assert_eq!(window_for("gpt-4o-mini", None, false).0, 128_000);
         assert_eq!(window_for("gemini-2.5-pro", None, false).0, 1_048_576);
+        assert_eq!(window_for("mercury-3", None, false).0, 1_048_576);
         assert_eq!(window_for("llama3.2:3b", None, true).0, 8_192);
     }
 

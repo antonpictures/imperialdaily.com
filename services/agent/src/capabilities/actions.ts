@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { confine, root, within } from "./files.js";
 import { irreversibleShell } from "./risk.js";
+import { blockedArgv, blockedShell } from "./security.js";
 import type { Tool, ToolCtx, ToolResult } from "./types.js";
 
 const t = (output: string): ToolResult<null> => ({ content: [{ type: "text", text: output }], details: null });
@@ -161,6 +162,8 @@ const runCommand: Tool<{ argv: string[]; cwd?: string; timeout_s?: number }, nul
     if (!Array.isArray(args.argv) || !args.argv.length || args.argv.some((x) => typeof x !== "string" || !String(x))) {
       fail("run_command needs argv: an array of strings like [\"cargo\", \"test\"].");
     }
+    const blocked = blockedArgv(args.argv as string[]);
+    if (blocked) fail(blocked);
     if (args.cwd) within(ctx, String(args.cwd));
   },
   promptGuidelines: [
@@ -170,6 +173,8 @@ const runCommand: Tool<{ argv: string[]; cwd?: string; timeout_s?: number }, nul
   async execute(args, ctx) {
     const argv = (Array.isArray(args.argv) ? args.argv : []).map(String);
     if (!argv.length) fail("run_command needs argv: an array of strings like [\"cargo\", \"test\"].");
+    const blocked = blockedArgv(argv);
+    if (blocked) fail(blocked);
     const cwd = args.cwd ? checkedRel(ctx, String(args.cwd)) : undefined;
     const timeoutS = typeof args.timeout_s === "number" && args.timeout_s > 0 ? Math.min(args.timeout_s, 600) : 120;
     const r = await runAction(root(ctx), "run", { argv, ...(cwd && cwd !== "." ? { cwd } : {}), timeout_s: timeoutS }, (timeoutS + 15) * 1000);
@@ -260,6 +265,8 @@ const shellTool: Tool<{ command: string; timeout_s?: number }, null> = {
   consequential: (a) => irreversibleShell(String(a.command ?? "")),
   precheck: (args, ctx) => {
     if (!String(args.command ?? "").trim()) fail("shell needs a command: a string like \"cd src && cargo test\".");
+    const blocked = blockedShell(String(args.command ?? ""));
+    if (blocked) fail(blocked);
     root(ctx);
   },
   promptGuidelines: [
@@ -269,6 +276,8 @@ const shellTool: Tool<{ command: string; timeout_s?: number }, null> = {
   async execute(args, ctx) {
     const command = String(args.command ?? "").trim();
     if (!command) fail("shell needs a command: a string like \"cd src && cargo test\".");
+    const blocked = blockedShell(command);
+    if (blocked) fail(blocked);
     const timeoutS = typeof args.timeout_s === "number" && args.timeout_s > 0 ? Math.min(args.timeout_s, 600) : 120;
     const fenceRoot = root(ctx);
     const wsAbs = path.resolve(ctx.workspace?.().trim() || fenceRoot);

@@ -6,7 +6,7 @@ import type { MessageBlock, SseEvent } from "@companion/shared";
 import { foldBlock } from "../block-emit.ts";
 import { ToolSet } from "../capabilities/dispatch.ts";
 import { allowAll } from "../capabilities/approval.ts";
-import { LiveTurnRunner, OUT_OF_STEPS, CAMERA_FRAME_LABEL, SCREEN_FRAME_LABEL, asksAboutView, asksAnything, cameraFaceFact, computeError, directNameQuestion, estimateRequestTokens, focusedSources, hammingHex, ideaTalk, sameView, sceneSentences, stepGap, turnDeadlineMs, turnStepBudget, unloadOllamaModel, viewSources, viewKey } from "./turn-runner.ts";
+import { LiveTurnRunner, OUT_OF_STEPS, CAMERA_FRAME_LABEL, SCREEN_FRAME_LABEL, aliasCall, aliasChallenge, asksAboutView, asksAnything, cameraFaceFact, computeError, directNameQuestion, estimateRequestTokens, focusedSources, hammingHex, ideaTalk, sameView, sceneSentences, stepGap, turnDeadlineMs, turnStepBudget, unloadOllamaModel, viewSources, viewKey } from "./turn-runner.ts";
 
 // These scenarios were written against the old 6-step cap; pin it here so
 // their step-count expectations stay exact. Production defaults to 40
@@ -77,7 +77,7 @@ vi.mock("../providers.js", async (importOriginal) => ({
   resolveLive: () => ({ provider: { keyless: true, protocol }, model: "m", apiKey: null }),
   liveReasoning: () => ({}),
 }));
-vi.mock("../prompt.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../prompt.ts")>()), buildLivePrompt: () => (longSystem ? "x".repeat(30000) : "SYSTEM"), buildCompactLivePrompt: () => "COMPACT RULES" }));
+vi.mock("../prompt.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../prompt.ts")>()), buildLivePrompt: () => (longSystem ? "x".repeat(30000) : "SYSTEM"), buildCompactLivePrompt: () => "COMPACT RULES\nYour name is Alice." }));
 vi.mock("./contextBudget.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./contextBudget.ts")>()),
   harnessContextVerdict: async () => (verdictWindow ? { window: verdictWindow, used_tokens: 0, fraction: 0, should_compact: false, hard: false, via: "test" } : null),
@@ -102,6 +102,19 @@ test("adds nothing where the boundary already has whitespace or a side is empty"
   expect(stepGap("On it.", "\nNext")).toBe("");
   expect(stepGap("", "Next")).toBe("");
   expect(stepGap("On it.", "")).toBe("");
+});
+
+test("an alias challenge or bare alias call is answered as the served character", () => {
+  const aliases = ["Elon", "Elon Musk", "SpaceX", "SpaceX Free", "Auto", "Cursor"];
+  expect(aliasChallenge("You're not actually Elon Musk. You know that.", aliases)).toBe("Elon");
+  expect(aliasChallenge("are you Elon?", aliases)).toBe("Elon");
+  expect(aliasChallenge("you are not actually Cursor", aliases)).toBe("Cursor");
+  expect(aliasChallenge("what's the weather?", aliases)).toBeUndefined();
+  expect(aliasCall("Elon", aliases)).toBe(true);
+  expect(aliasCall("Hey Elon?", aliases)).toBe(true);
+  expect(aliasCall("Elon, are you there?", aliases)).toBe(false);
+  expect(aliasCall("Elon Musk was on TV", aliases)).toBe(false);
+  expect(aliasCall("Alice", aliases)).toBe(false);
 });
 
 test("an identity question is answered from memory without asking the model or the camera", async () => {
@@ -539,6 +552,28 @@ test("a window too small for the floor sends compact rules and no tool schemas, 
   expect(((runner as unknown as { messages: Message[] }).messages[0] as { text: string }).text).toHaveLength(30000);
 });
 
+test("a tiny-window compact request keeps the speaker's persona", async () => {
+  asked.length = 0;
+  final = "speak";
+  longSystem = true;
+  verdictWindow = 1024;
+  try {
+    const runner = new LiveTurnRunner(look, {}, { approve: allowAll });
+    runner.setParticipants(["alice", "hermes"]);
+    runner.speakNextAs("hermes");
+    await runner.runTurn("tell me about rockets", [], () => {}, new AbortController().signal);
+  } finally {
+    longSystem = false;
+    verdictWindow = null;
+  }
+  const sys = (asked[0]!.messages[0] as { text: string }).text;
+  expect(sys).toContain("COMPACT RULES");
+  expect(sys).toContain("Your name is Solar SIFTA Free.");
+  expect(sys).toContain("Stay in character as Solar SIFTA Free");
+  expect(sys).toContain("Also answers to: Solar");
+  expect(sys).toContain("Never say you are a model, an AI, or just a computer");
+});
+
 test("a window too small for every schema keeps the core tools (delegate survives), with their guidelines", async () => {
   const mk = (name: string, description: string, guidelines?: string[]) => ({
     name, description, parameters: { type: "object" as const, properties: {} },
@@ -869,4 +904,10 @@ test("provenance tags ride the prompt: typed, pasted, overheard — never plain 
     expect(t).not.toContain("Pasted material");
     expect(t).not.toContain("Overheard audio");
   }
+  // A voice-matched owner turn tells the model the speaker is really them.
+  mark = asked.length;
+  await new LiveTurnRunner(look, {}, { approve: allowAll }).runTurn("voice matched epsilon: what is two plus two", [], noop, sig, undefined, false, false, false, "you");
+  const ownerTexts = userTexts(mark).map((m) => (m as { text: string }).text);
+  expect(ownerTexts.some((t) => t.includes("Voice check") && t.includes("enrolled owner"))).toBe(true);
+  expect(ownerTexts.some((t) => t.includes("Overheard audio"))).toBe(false);
 });

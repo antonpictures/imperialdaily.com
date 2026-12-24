@@ -41,6 +41,16 @@ afterEach(() => { calls = 0; });
 
 const runnerFor = (chatId: string) => new LiveTurnRunner(new ToolSet(ASSISTANT_TOOLS), {}, { approve: allowAll, chatId });
 
+test("a code-answered reply announces its speaker first", async () => {
+  const speakers: string[] = [];
+  const runner = new LiveTurnRunner(new ToolSet(ASSISTANT_TOOLS), {}, { approve: allowAll, chatId: "clock-speaker-chat", onSpeaker: (id) => speakers.push(id) });
+  const said: string[] = [];
+  await runner.runTurn("what time is it?", [], (e: { type: string; text?: string }) => { if (e.type === "text_delta" && e.text) said.push(e.text); }, new AbortController().signal);
+  expect(calls).toBe(0);
+  expect(speakers).toEqual(["alice"]);
+  expect(said.join("")).toMatch(/^It's \d{1,2}:\d{2}/);
+});
+
 test("a plain time question is answered from the clock, no model call", async () => {
   const runner = runnerFor("clock-code-chat");
   const said: string[] = [];

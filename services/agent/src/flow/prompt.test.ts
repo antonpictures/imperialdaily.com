@@ -52,6 +52,15 @@ test("both speaking brains address the man on the camera as you, not he", () => 
   }
 });
 
+test("Flow lists the skills it can load, and says to load one before acting", () => {
+  const withSkill = [...tools, { name: "activate_skill" }] as unknown as Tool[];
+  const said = buildFlowPrompt({ tools: withSkill });
+  expect(said).toContain("SKILLS you can load");
+  expect(said).toContain("activate_skill");
+  // Without the skill tool there is no index to pay for.
+  expect(buildFlowPrompt({ tools })).not.toContain("SKILLS you can load");
+});
+
 test("both Flow brains follow the user's custom instructions, as calls do", () => {
   settings.set("customInstructions", "  Call me Captain.  ");
   try {

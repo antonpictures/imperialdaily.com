@@ -6,7 +6,6 @@ desk: Inference
 voice: male, clear and measured; precise, unhurried, dry
 ttsVoice: am_fenrir
 brainProvider: radius
-brainModel: tycho-1.0
 greeting: More like Ed Wood, not Kubrick.
 portrait: /portraits/radius-1.png
 portraits:

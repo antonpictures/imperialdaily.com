@@ -9,7 +9,6 @@ description: The Codex coding agent, offered free on Luna — holds the floor as
 desk: Coding
 voice: male, quick and plain; brisk, a little dry
 ttsVoice: am_onyx
-agentModel: gpt-5.6-luna
 greeting: Will read your code like a pitch deck.
 portrait: /portraits/codex-1.jpeg
 portraits:

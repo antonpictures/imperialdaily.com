@@ -129,7 +129,7 @@ const remember: Tool<{ note: string }, null> = {
     // A guest holding the floor remembers in their OWN memory, kept beside
     // their card — continuity for them, not another line in the owner's notes.
     const speaker = ctx.speakerId;
-    if (speaker && speaker !== (ctx.callRoster?.hostId?.() ?? HOST_ID)) {
+    if (speaker && speaker !== (ctx.callRoster?.hostId?.() ?? HOST_ID) && speaker !== (ctx.callRoster?.boundId?.() ?? null)) {
       const saved = appendCharacterMemory(speaker, String(args.note ?? ""));
       return text(saved ? "Remembered." : "Already remembered.");
     }

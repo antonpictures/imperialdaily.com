@@ -2,7 +2,7 @@ import { streamProvider, isReasoningModel, type Message } from "@companion/harne
 import { WORKER_TOOLS } from "../capabilities/web.js";
 import { allowAll } from "../capabilities/approval.js";
 import { asMessage, dispatchAll, toolSpecs, ToolSet } from "../capabilities/dispatch.js";
-import type { Emit } from "../capabilities/types.js";
+import type { Emit, Session } from "../capabilities/types.js";
 import { collectTurn, safeParseArgs } from "../turn.js";
 import { HOSTED_WORKER_PROMPT, WORKER_PROMPT } from "../prompt.js";
 import { isHostedProfile } from "../capabilities/groups.js";
@@ -19,6 +19,12 @@ const MAX_NARRATIONS = 2;
 function narrationFor(toolCalls: { name: string; arguments: string }[], count: number): string | null {
   const search = toolCalls.find((t) => t.name === "web_search");
   const fetch = toolCalls.find((t) => t.name === "fetch_url");
+  const browse = toolCalls.find((t) => t.name === "browse_page");
+  if (browse) {
+    let host = "";
+    try { host = new URL(String(safeParseArgs(browse.arguments)?.url ?? "")).hostname.replace(/^www\./, ""); } catch { /* skip */ }
+    return host ? `Opening ${host} in the browser now.` : null;
+  }
   if (search) {
     const q = String(safeParseArgs(search.arguments)?.query ?? "").split(/\s+/).slice(0, 7).join(" ").trim();
     if (!q) return null;
@@ -47,7 +53,7 @@ export async function runWorker(task: string, emit: Emit, signal: AbortSignal, b
   const { provider, model, apiKey } = brain ?? resolveLive();
   if (!model || (!apiKey && !provider.keyless)) return "(no model configured for the lookup)";
 
-  const tools = new ToolSet(WORKER_TOOLS);
+  const tools = new ToolSet(WORKER_TOOLS.filter((t) => !t.available || t.available({} as Session)));
   const toolDefs = toolSpecs(tools.list);
   const messages: Message[] = [
     { role: "system", text: isHostedProfile() ? HOSTED_WORKER_PROMPT : WORKER_PROMPT },

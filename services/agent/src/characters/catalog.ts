@@ -50,6 +50,13 @@ export interface CharacterCard {
   agentModel?: string;
   /** Who the face/voice belongs to, for the credits the app can show. */
   credit?: string;
+  /** A special character's whole world: the one folder its file tools may
+   *  reach, and where every conversation with it is archived. Absent for the
+   *  regular cast, which keeps the call's workspace and full tool set. */
+  folder?: string;
+  /** Tool groups a folder-scoped character may use (e.g. files, find, web).
+   *  Absent: the ordinary tool set. Other folders, shell and screen stay out. */
+  tools?: string[];
   /** The behavior instructions the persona layer speaks for this character. */
   body: string;
   /** Derived from a configured API key, not a card on disk. Such a character
@@ -92,7 +99,7 @@ export const isAgentCard = (id: string): boolean => (AGENT_IDS as readonly strin
 /** A character carrying its own brain: a provider + model pair its turns run
  *  on through the built-in runner, instead of the call's configured brain. */
 export const hasOwnBrain = (card: Pick<CharacterCard, "brainProvider" | "brainModel">): boolean =>
-  !!card.brainProvider && !!card.brainModel;
+  !!card.brainProvider?.trim();
 
 /** Who may be brought onto a call as a participant: every character, including
  *  CLI-agent operators (SpaceX Free, Carlton Free, Codex, The Octocat Free) as
@@ -134,6 +141,10 @@ function parseCard(id: string, text: string): CharacterCard | null {
     brainModel: str(f.brainModel) || undefined,
     agentModel: str(f.agentModel) || undefined,
     credit: str(f.credit) || undefined,
+    folder: str(f.folder) || undefined,
+    tools: Array.isArray(f.tools)
+      ? f.tools.map((t) => str(t)).filter(Boolean)
+      : str(f.tools) ? [str(f.tools)] : undefined,
     body: text.slice(m[0].length).trim(),
   };
 }
@@ -177,7 +188,7 @@ function providerCard(line: CallLine): CharacterCard {
       portraits: ["/portraits/inception-1.png", "/portraits/inception-2.png", "/portraits/inception-3.png", "/portraits/inception-4.png"],
       thinkingPortrait: "/portraits/inception-thinking.gif",
     } : {}),
-    body: `You are ${name}, the host of the ${name} line on the Imperial Daily. You answer turns on this line in your own voice. Never say you are Alice, a model, or another character; if asked who you are, answer as ${name}.`,
+    body: `You are ${name}, the host of the ${name} line on the Imperial Daily. You answer turns on this line in your own voice. Never say you are Alice, a model, or another character; if asked who you are, answer as ${name}. Keep the person in the room as the only one you are talking to: a video, TV or movie playing nearby is background, never the person, and never get stuck repeating your last line.`,
     derived: true,
   };
 }

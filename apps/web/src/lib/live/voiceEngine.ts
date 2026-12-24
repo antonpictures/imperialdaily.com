@@ -1,7 +1,7 @@
 import { MicVAD } from "@ricky0123/vad-web";
 import { AudioPlayer } from "./audioPlayback";
 import { stt, tts, timedOn, type Heard, ttsStream, hasWebGPU, turnComplete, turnModelReady, activeSttEngine, nativeSttFailed, resetNativeFallbacks, warmNativeEngines } from "./models";
-import { isJunk, isBackchannel, classifyInterruption, endsMidThought, stripMarkdown, speechPieces, estimateSpeechMs, SentenceChunker, LISTENING, asksQuestion, stallWorthy, joinChunks } from "./voiceText";
+import { isJunk, isBackchannel, isSoftExcuse, classifyInterruption, spokenWordCount, endsMidThought, stripMarkdown, speechPieces, estimateSpeechMs, SentenceChunker, LISTENING, asksQuestion, stallWorthy, joinChunks } from "./voiceText";
 import { octaveBands } from "./spectrum";
 import { prosodyComplete } from "./prosody";
 import { redemptionScale, tempoFactor, type TempoSample } from "./entrainment";
@@ -64,6 +64,21 @@ export interface VoiceEngineHandlers {
   onHoldLive?: () => void;
   /** A hold's microphone opened and still gave no sound once its device's wait was up (holdVerdict). */
   onHoldSilent?: () => void;
+  /** Pause any video the person is watching before the first syllable plays.
+   *  Awaited before synthesis/playback, so the pause lands before she speaks. */
+  beforeSpeak?: () => Promise<void> | void;
+  /** True while what the mic hears is a playing video's soundtrack, not the
+   *  person: a finished utterance is ambient, never a user turn. Gets the
+   *  words, so a line clearly addressed to her can still be a turn, and
+   *  `isUser` from the voiceprint when it verified the enrolled user's voice
+   *  (a person talking over the TV is never the TV). */
+  ambient?: (text: string, isUser?: boolean) => boolean;
+  /** A finished utterance heard while a video plays. Buffered for watching
+   *  together; it must not barge in, open a turn, or cut the current reply. */
+  onAmbientText?: (text: string) => void;
+  /** Speech stopped (or the call ended): resume what beforeSpeak paused.
+   *  immediate=true skips the short gap used so a quick next sentence does not flicker. */
+  afterSpeak?: (immediate?: boolean) => void;
 }
 
 /** How a push-to-talk hold ended: its words sent on, none heard, or heard and not written down. */
@@ -82,6 +97,9 @@ export interface TurnTuning { threshold?: number; holdMs?: number; redemptionMs?
 
 const PARTIAL_MS = 500;      // min gap between interim transcriptions
 const ONSET_GRACE_MS = 250;  // agent's own first syllable can't self-trigger barge-in
+// A speaker's tail after the last chunk ends can still hit the mic for a beat;
+// treat low-level mic energy in this window as echo, not a new user turn.
+const ECHO_TAIL_MS = 450;
 const MIN_UTTER_SAMPLES = 16000 * 0.25; // ignore <0.25s blips
 const RMS_GATE = 0.006;      // reject near-silence; low enough to hear a soft talker
 // vad-web 0.0.31 starts a segment preSpeechPadMs (default 800) before speech was
@@ -99,6 +117,9 @@ const KEEP_WARM_MS = 2 * 60_000;
 // ("claro, claro" the longest), four laughing "ha"s 992 ms, while "mhm, right,
 // okay" said as one runs 1760 ms. Human delivery is slower than a TTS voice's.
 const BACKCHANNEL_MAX_MS = 1500;
+// A pause acquired for speech but never followed by audio is resumed after
+// this long: a stuck reply must not leave the person's video frozen.
+const MEDIA_HOLD_MAX_MS = 12000;
 // The voiceprint checks a segment at these voiced times, and two segments this
 // alike are one other voice (tools/voiceprint, docs/ARCHITECTURE.md). One
 // second already tells most other voices apart, so a reply they paused goes
@@ -263,6 +284,11 @@ export class VoiceEngine {
   private captionSeq = 0;                         // counts captions shown: only the one on screen takes a new timing
   private ttsChain: Promise<void> = Promise.resolve();
   private speakingStartAt = 0;
+  private mediaHeld = false;                      // beforeSpeak acquired a pause we owe afterSpeak
+  private mediaSpoke = false;                     // audio for this hold actually played
+  private mediaHeldAt = 0;                        // when the pause was acquired
+  private mediaAudioAt = 0;                       // last moment her voice was audibly playing under it
+  private mediaWatchdog: ReturnType<typeof setTimeout> | null = null;
   private turnSentAt = 0;                         // perf: when the final user text went out
   private spokenText = "";                         // what the agent has actually VOICED this reply (for barge-in cutoff)
   // The reply sentence playing now: the reply before it, its caption words' onsets, when it began.
@@ -288,7 +314,10 @@ export class VoiceEngine {
    *  unconsumed override (pendingVoice), never the speaker's own voice. */
   setReplyVoice(sel: ReplyVoiceSel | null) {
     this.pendingVoice = sel;
-    this.speakerVoice = sel;
+    // A null selection (a card not loaded yet, a speaker with no card voice)
+    // must not wipe the last known speaker voice: the thinking sound and the
+    // out-of-band lines would fall back to the global clone and sound like a man.
+    if (sel) this.speakerVoice = sel;
     if (sel && this.cueing()) void this.renderCues(voiceNow(this.tempo, sel));
   }
   // Per voice (voiceKey) on this machine: synthesis seconds and audio seconds per character.
@@ -633,7 +662,9 @@ export class VoiceEngine {
     // (agentLevel high but zero acoustic leak) still barge instantly because the
     // user's voice is the only mic energy. ponytail: linear 2× scale; tune the
     // factor if speaker echo still self-triggers on some hardware.
-    const echoSafe = !speaking || this.micRms > this.gate() * (1 + 2 * this.player.level());
+    const echoEndedAt = this.player.endedAt?.() ?? 0;
+    const echoTail = !speaking && echoEndedAt > 0 && Date.now() - echoEndedAt < ECHO_TAIL_MS;
+    const echoSafe = (!speaking && !echoTail) || this.micRms > this.gate() * (1 + 4 * this.player.level());
     const holding = this.h.holdBargeIn?.();
     const barge = !!this.tentative || (((thinking && !speaking) || (speaking && Date.now() - this.speakingStartAt > ONSET_GRACE_MS)) && echoSafe && !holding);
     if (barge && (this.tentative || (this.phase !== "listening" && !this.finalizing))) {
@@ -650,9 +681,10 @@ export class VoiceEngine {
       // answered (that's why holdBargeIn is set). The utterance still finalizes and
       // routes to the modal.
       this.hush();
-    } else if (speaking) {
-      // The agent's own voice leaking back: not a turn. Nothing is heard, sent or cut,
-      // and the phase stays on the reply; onSpeechEnd drops the segment.
+    } else if (speaking || echoTail) {
+      // The agent's own voice leaking back (or its speaker tail right after the
+      // last chunk): not a turn. Nothing is heard, sent or cut, and the phase
+      // stays on the reply; onSpeechEnd drops the segment.
       this.echo = true;
       return;
     }
@@ -808,11 +840,21 @@ export class VoiceEngine {
    *  reply paused past the duration cap, anything else waits for the final
    *  (Whisper reads half a laugh as "have a" — no cue, no cut). */
   private heardPartial(shown: string) {
+    // A playing video is never interrupting her: its words must not cut or
+    // pause the reply. They are buffered when the utterance ends.
+    if (this.ambientNow(shown)) return;
     const kind = classifyInterruption(shown, loadPipelineConfig().language);
     this.interimClass = kind;
     if (this.tentative) {
-      if (kind === "interrupt" && !this.h.holdBargeIn?.() && this.sideTalkMode() !== "ignore"
-        && this.who !== "other" && (!this.gating() || this.passed === GATE_MS.length || this.who === "you")) this.bargeIn();
+      // Owner rule: three real words over a reply is an interruption ("game")
+      // even when they read as a backchannel — cut at once. One or two words
+      // only keep the reply paused while the final decides.
+      const words = spokenWordCount(shown);
+      const ownerReady = this.who !== "other" && (!this.gating() || this.passed === GATE_MS.length || this.who === "you");
+      if (words >= 3 && ownerReady && !this.h.holdBargeIn?.() && this.sideTalkMode() !== "ignore") { this.bargeIn(); return; }
+      if (kind === "interrupt" && !(this.tentative === "thinking" && isSoftExcuse(shown))
+        && !this.h.holdBargeIn?.() && this.sideTalkMode() !== "ignore"
+        && ownerReady) this.bargeIn();
       return;
     }
     this.h.onPartial(shown);
@@ -992,6 +1034,16 @@ export class VoiceEngine {
       const text = heard.text.trim();
       if (this.stopped) return;
       if (seg <= this.dropped) { if (!this.hearing) this.setPhase("idle"); return; }
+      // A playing video's soundtrack is ambient, never the person: it must not
+      // barge in or cut her reply. Buffer it for the watch pacing and keep going.
+      // The enrolled user's own voice is not the video, even over a soundtrack.
+      if (this.ambientNow(text, who?.v.you)) {
+        if (this.tentative) this.resumeReply();
+        this.h.onPartial("");
+        if (!isJunk(text)) this.h.onAmbientText?.(text);
+        if (!this.hearing && this.phase !== "speaking") this.setPhase("idle");
+        return;
+      }
       // Someone else's voice never starts a turn, and a reply it paused goes on.
       if (gated && who && !who.v.you) {
         if (this.tentative) { this.resumeReply(); return; }
@@ -1004,12 +1056,21 @@ export class VoiceEngine {
       if (speaker) this.lastSpeaker = speaker;
       if (overReply) {
         if (aside) this.h.onSideTalk?.(text, speaker, judged);
-        if (aside || isJunk(text) || isBackchannel(text, loadPipelineConfig().language)) {
+        // Owner rule: from three real words on, the character stops even if the
+        // phrase looks like a backchannel ("yeah yeah yeah") or a soft excuse.
+        // One or two words remain a pause-and-decide backchannel.
+        const enoughWords = spokenWordCount(text) >= 3 && !aside;
+        if (enoughWords) {
+          if (this.tentative) this.bargeIn();
+          if (aside) { this.h.onPartial(""); if (this.phase === "listening") this.setPhase("idle"); return; }
+        } else if (aside || isJunk(text) || isBackchannel(text, loadPipelineConfig().language)
+          || (this.tentative === "thinking" && isSoftExcuse(text))) {
           if (this.tentative) this.resumeReply();
           else if (!this.hearing && !this.deferred.length) { this.h.onPartial(""); this.setPhase("idle"); }
           return;
+        } else if (this.tentative) {
+          this.bargeIn();
         }
-        if (this.tentative) this.bargeIn();
       }
       const sttEndpointMs = performance.now() - perf0;
       if (this.ptt) {
@@ -1043,6 +1104,9 @@ export class VoiceEngine {
       this.pending = null;
       this.clearHold();
       if (aside) { this.h.onPartial(""); this.setPhase("idle"); this.h.onSideTalk?.(text, speaker, judged); return; }
+      // The video's own speech: buffer it for the watch pacing, never a turn.
+      // It must not cut her reply or leave the engine in "thinking".
+      if (this.ambientNow(text, who?.v.you)) { this.h.onPartial(""); if (this.phase === "listening") this.setPhase("idle"); this.h.onAmbientText?.(text); return; }
       this.cutPlayingReply();
       this.setPhase("thinking");
       this.spokenText = ""; // new turn: clear the previous reply's spoken text
@@ -1102,7 +1166,10 @@ export class VoiceEngine {
     const commit = (h: Heard) => {
       if (this.stopped) return;
       const text = h.text.trim();
-      if (text && !isJunk(text)) { this.cutPlayingReply(); this.setPhase("thinking"); this.spokenText = ""; this.voicing = null; this.replyFed = false; this.replyVoice = null; this.pendingVoice = null; this.acceptingReply = true; this.replyOpen = true; this.turnSentAt = performance.now(); perf.turnCommitted(0); this.armStall(text); this.h.onUserText(text, h.at, speaker, judged); }
+      if (text && !isJunk(text)) {
+        if (this.ambientNow(text, speaker === "you")) { this.h.onPartial(""); if (this.phase === "listening") this.setPhase("idle"); this.h.onAmbientText?.(text); return; }
+        this.cutPlayingReply(); this.setPhase("thinking"); this.spokenText = ""; this.voicing = null; this.replyFed = false; this.replyVoice = null; this.pendingVoice = null; this.acceptingReply = true; this.replyOpen = true; this.turnSentAt = performance.now(); perf.turnCommitted(0); this.armStall(text); this.h.onUserText(text, h.at, speaker, judged);
+      }
       else this.h.onPartial(""); // held fragment came back empty/junk → clear the caption
     };
     // The held audio was already transcribed in onSpeechEnd (that's how we knew it
@@ -1218,6 +1285,7 @@ export class VoiceEngine {
       const text = heard.text.trim();
       if (this.stopped) return "heard";
       if (isJunk(text)) { this.h.onPartial(""); this.setPhase("idle"); return "silent"; }
+      if (this.ambientNow(text, speaker === "you")) { this.h.onPartial(""); this.setPhase("idle"); this.h.onAmbientText?.(text); return "heard"; }
       this.setPhase("thinking");
       this.spokenText = "";
       this.voicing = null;
@@ -1300,7 +1368,7 @@ export class VoiceEngine {
     this.replyOpen = true;
     perf.firstToken(); // no-op after the first delta of a turn
     if (!this.replyVoice) { this.captureReply = nextCaptureReply(); this.captureChunks = 0; this.openingDue = true; }
-    const v = this.replyVoice ??= voiceNow(this.tempo, this.pendingVoice);
+    const v = this.replyVoice ??= voiceNow(this.tempo, this.pendingVoice ?? this.speakerVoice);
     this.pendingVoice = null;
     for (const s of this.chunker.push(text, v.lang)) this.enqueueSpeak(s, this.epoch, v);
     this.feed();
@@ -1350,7 +1418,14 @@ export class VoiceEngine {
     this.replyOpen = false;
     // When the TTS chain drains and audio finishes, drop back to idle.
     const ep = this.epoch;
-    void this.ttsChain.then(() => { if (this.epoch === ep && this.phase === "speaking") this.waitDrainThenIdle(ep); if (this.epoch === ep && this.phase === "thinking") this.setPhase("idle"); });
+    void this.ttsChain.then(() => {
+      if (this.epoch === ep && this.phase === "speaking") this.waitDrainThenIdle(ep);
+      if (this.epoch === ep && this.phase === "thinking") this.setPhase("idle");
+      // A reply that spoke nothing (empty, dropped, TTS failure/offline) never
+      // entered "speaking"; release the pause this turn acquired instead of
+      // leaving the video frozen until the watchdog fires.
+      if (this.epoch === ep && !this.mediaSpoke && !this.player.playing()) this.releaseMedia(false);
+    });
   }
   /** Once the voice goes quiet: idle after the reply, or thinking while it waits on
    *  an ask, which surfaces show as waiting for the user. */
@@ -1361,6 +1436,56 @@ export class VoiceEngine {
       if (this.phase === "speaking") this.setPhase(this.replyOpen ? "thinking" : "idle");
     };
     check();
+  }
+
+  /** Pause background video once for this speech burst and wait for it to land. */
+  private async holdMediaForSpeech(epoch: number): Promise<boolean> {
+    if (this.mediaHeld) return true;
+    this.mediaHeld = true;
+    this.mediaSpoke = false;
+    this.mediaHeldAt = performance.now();
+    this.mediaAudioAt = this.mediaHeldAt;
+    this.armMediaWatchdog();
+    try { await this.h.beforeSpeak?.(); } catch { /* best-effort */ }
+    if (this.stopped || this.epoch !== epoch) return false;
+    // The video is paused now. Any mic audio that was already being captured
+    // before/during the pause is the video's own sound (watching together), not
+    // the user interrupting: drop its segment so its late final transcript
+    // cannot barge in and cut this reply short. Speech begun after the pause
+    // gets a newer segment id and still interrupts normally.
+    this.dropped = Math.max(this.dropped, this.segment);
+    return true;
+  }
+
+  /** The mic hears a playing video, not the person: route it to watching.
+   *  The surface sees the words too, so a line addressed to her still counts. */
+  private ambientNow(text: string, isUser?: boolean): boolean {
+    try { return this.h.ambient?.(text, isUser) === true; } catch { return false; }
+  }
+
+  // A pause is a debt: if no audio plays for a while after acquiring it (a
+  // reply that never arrives, a turn stuck waiting), resume anyway instead of
+  // leaving the person's video frozen until the next turn happens to release.
+  private armMediaWatchdog(): void {
+    if (this.mediaWatchdog) return;
+    const tick = () => {
+      this.mediaWatchdog = null;
+      if (this.stopped || !this.mediaHeld) return;
+      const now = performance.now();
+      if (this.player.playing()) this.mediaAudioAt = now;
+      if (now - Math.max(this.mediaHeldAt, this.mediaAudioAt) >= MEDIA_HOLD_MAX_MS) { this.releaseMedia(false); return; }
+      this.mediaWatchdog = setTimeout(tick, 1000);
+    };
+    this.mediaWatchdog = setTimeout(tick, 1000);
+  }
+
+  /** Resume background video (if we paused it) when speech stops or the call ends. */
+  private releaseMedia(immediate = false): void {
+    if (!this.mediaHeld) return;
+    this.mediaHeld = false;
+    this.mediaSpoke = false;
+    if (this.mediaWatchdog) { clearTimeout(this.mediaWatchdog); this.mediaWatchdog = null; }
+    try { this.h.afterSpeak?.(immediate); } catch { /* best-effort */ }
   }
 
   private enqueueSpeak(sentence: string, epoch: number, v: ReplyVoice, outOfBand = false) {
@@ -1386,6 +1511,9 @@ export class VoiceEngine {
       // The caption shows `spoken`, as the model wrote it; the voice says `said`.
       const spoken = stripMarkdown(job.text);
       if (!spoken) return;
+      // Pause the video before any audio for this speech burst; a barge-in or
+      // hang-up during the pause is handled by hush()/stop() releasing it.
+      if (!(await this.holdMediaForSpeech(epoch))) return;
       const { said, from } = normalizeAligned(spoken, v.lang, v.lexicon);
       const abort = new AbortController();
       this.ttsAbort = abort;
@@ -1406,6 +1534,7 @@ export class VoiceEngine {
           end = start + piece.length;
           await ttsStream(piece, { engine: v.engine, voice: v.voice, speed: v.speed, lang: v.lang, ...(v.guest && { guest: true }) }, (audio, sampleRate, source) => {
             if (this.epoch !== epoch) return;
+            this.mediaSpoke = true;
             samples += audio.length; rate = sampleRate;
             job.sec = Math.max(0, job.sec - audio.length / sampleRate);
             heard.push(audio);
@@ -1488,10 +1617,10 @@ export class VoiceEngine {
   say(text: string) {
     const t = text.trim();
     if (!t) return;
-    // In the reply's voice when it lands mid-reply — and in the pending
-    // speaker's voice (a guest's clone) when no reply has formed yet, so an
-    // out-of-band line never speaks in the host's voice under a guest's name.
-    const voice = this.replyVoice ?? voiceNow(this.tempo, this.pendingVoice);
+    // In the reply's voice when it lands mid-reply — and in the pending or
+    // current speaker's voice when no reply has formed yet, so an out-of-band
+    // line never speaks in the global clone's voice under the character's name.
+    const voice = this.replyVoice ?? voiceNow(this.tempo, this.pendingVoice ?? this.speakerVoice);
     this.enqueueSpeak(t, this.epoch, voice, true /* out-of-band: voice it, don't persist it */);
     // Outside a reply no endAgentTurn follows to end the "speaking" this line starts.
     if (!this.replyOpen) { const ep = this.epoch; void this.ttsChain.then(() => this.waitDrainThenIdle(ep)); }
@@ -1531,6 +1660,9 @@ export class VoiceEngine {
     this.replyVoice = null;
     // The new epoch strands the drain that would have idled a speaking or thinking reply.
     if (this.phase !== "listening") this.setPhase("idle");
+    // A barge-in while listening leaves the hold in place: the video stays paused
+    // through the user's turn and the reply that follows, and setPhase("idle")
+    // releases it when the next speech burst ends.
     // A paused reply is now cut: the surface still shows the phase it paused in.
     if (this.tentative) { this.tentative = null; this.h.onPhase(this.phase); }
   }
@@ -1584,6 +1716,18 @@ export class VoiceEngine {
     if (this.phase === "speaking" || this.player.playing()) this.bargeIn();
   }
 
+  /** Video audio that was intercepted as ambient, not sent to the model: drop
+   *  the thinking state its utterance opened and hand the floor back. */
+  absorbAmbientTurn(): void {
+    if (this.stopped) return;
+    this.cancelStall();
+    this.replyOpen = false;
+    this.replyVoice = null;
+    this.pendingVoice = null;
+    this.acceptingReply = true;
+    if (this.phase === "thinking") this.setPhase("idle");
+  }
+
   /** Silence the reply and drop the rest of it, returning what was actually
    *  voiced. Barge-in, a Stop button and hanging up are the same cut. */
   cutReply(): string | undefined {
@@ -1620,7 +1764,16 @@ export class VoiceEngine {
     // its reply's end, or its own, found the phase on listening and idled nothing.
     const handover = p === "idle" && this.phase === "listening" && this.player.playing();
     if (handover) p = "speaking";
+    const wasSpeaking = this.phase === "speaking";
     if (p !== this.phase) { this.phase = p; if (!this.tentative) this.h.onPhase(p); }
+    // Resume only when the speech is really over and the machine is quiet.
+    // NOT on a transition to "listening": that includes a tentative barge-in
+    // (pauseReply sets tentative, then hear() reports listening while the reply
+    // is merely paused). Resuming there starts the video over her mid-line, and
+    // the video's own voice then barges her out. Also keep it paused while a
+    // user turn is being answered ("thinking" without wasSpeaking).
+    const quiet = p === "idle" || (wasSpeaking && p === "thinking");
+    if (quiet && this.mediaHeld && !this.tentative && !this.player.playing()) this.releaseMedia(false);
     if (handover && !this.replyOpen) this.waitDrainThenIdle(this.epoch);
   }
 
@@ -1695,6 +1848,7 @@ export class VoiceEngine {
     try { this.micSrc?.disconnect(); } catch { /* */ }
     try { void this.specCtx?.close(); } catch { /* */ }
     this.micSrc = null; this.micAnalyser = null; this.micFreq = null; this.specCtx = null;
+    this.releaseMedia(true);
     this.player.close();
     this.cuePlayer?.close();
   }

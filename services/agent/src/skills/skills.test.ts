@@ -237,6 +237,11 @@ it("the skill index names every skill when the skill tools are offered, and cost
   expect(idx).toContain("SKILLS you can load");
   expect(idx).toContain("- tape-reading: Read a market tape.");
   expect(idx.length).toBeLessThan(1200);
+  // Flow offers activate_skill instead of skill_read: the same index, named for it.
+  const idxActivate = skillIndex([{ name: "activate_skill", description: "", parameters: {} }] as never[]);
+  expect(idxActivate).toContain("SKILLS you can load");
+  expect(idxActivate).toContain("activate_skill");
+  expect(idxActivate).toContain("- tape-reading: Read a market tape.");
   // No skill tools (chat without them, Flow): no index at all.
   expect(skillIndex([])).toBe("");
   expect(skillIndex([{ name: "look", description: "", parameters: {} }] as never[])).toBe("");

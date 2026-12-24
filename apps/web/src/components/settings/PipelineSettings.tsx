@@ -24,6 +24,7 @@ import { addresseeStatus, deleteJudgmentLog } from "@/lib/live/addressee";
 import { Switch, Select, Slider, Button, Tooltip, Badge, Segmented, type SegOption, Advanced, InfoTip, notice, Notice } from "@/components/ui";
 import { MicVAD } from "@ricky0123/vad-web";
 import { useLiveStore } from "@/lib/live/liveStore";
+import { openOwnMic } from "@/lib/live/devices";
 import { compileLexicon } from "@companion/shared/speech/lexicon";
 import { cn } from "@/lib/cn";
 import { log } from "@/lib/log";
@@ -530,7 +531,7 @@ function useEnrollment(cfg: PipelineConfig) {
     let stream: MediaStream;
     try {
       const micId = useLiveStore.getState().micId;
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(micId && { deviceId: { exact: micId } }) } });
+      stream = await openOwnMic(micId);
     } catch { return setState({ seconds: 0, error: "Couldn't open the microphone." }); }
     if (unmounted.current) return stream.getTracks().forEach((t) => t.stop());
     const mic = stream.getAudioTracks()[0]?.label ?? "";

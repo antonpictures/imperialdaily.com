@@ -38,7 +38,9 @@ export async function GET(req: Request) {
     // names them in a list; OpenRouter marks them with a `:free` suffix.
     const free = freeModelsFor(provider.id);
     const shown = free
-      ? free.map((id) => models.find((m) => m.id === id) ?? { id, name: id, contextWindow: undefined, maxOutput: undefined, reasoning: undefined, vision: false, cost: undefined })
+      // Only rows the provider actually lists right now — never fabricate a
+      // stale model id whose name would go out of date.
+      ? free.flatMap((id) => { const m = models.find((x) => x.id === id); return m ? [m] : []; })
       : models.filter((m) => isFreeModel(provider.id, m.id));
     return NextResponse.json(
       shown.map((m) => ({

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mic, VideoOff } from "lucide-react";
 import type { DeviceOpt } from "@/lib/live/liveStore";
+import { openOwnMic } from "@/lib/live/devices";
 import { cn } from "@/lib/cn";
 import { Select } from "@/components/ui";
 
@@ -67,7 +68,7 @@ export function MicMeter({ micId, onGranted }: { micId?: string; onGranted: () =
     setDenied(false);
     (async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: micId ? { deviceId: { exact: micId } } : true });
+        stream = await openOwnMic(micId);
         if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
         onGranted();
         ctx = new AudioContext();

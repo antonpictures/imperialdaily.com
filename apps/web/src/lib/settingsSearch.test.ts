@@ -50,10 +50,12 @@ describe("settings search", () => {
     expect(resolveSettingsTab("dictate")).toBe("general");
   });
 
-  it("finds who answers by the words the screens use, every place it is set ahead of the rest", () => {
-    expect(new Set(find("who answers").slice(0, 3))).toEqual(new Set(["Who answers by default", "Who answers in Chat", "Who answers in Computer Use"]));
-    for (const q of ["coding agent", "api key"]) expect(find(q)).toContain("Who answers by default");
-    expect(find("brain")).toEqual(expect.arrayContaining(["Who answers by default", "Who answers in Computer Use"]));
+  it("finds who answers by the words the screens use", () => {
+    expect(find("who answers")[0]).toBe("Who answers in Computer Use");
+    expect(find("coding agents")).toContain("Coding agents");
+    expect(find("api key")).toContain("API key");
+    expect(find("brain")).toContain("Who answers in Computer Use");
+    expect(find("cast")[0]).toBe("Cast — character, provider, model");
   });
 
   it("finds how you talk and its key under General, by the words people use", () => {
@@ -114,7 +116,8 @@ describe("settings search", () => {
   it("files Chat's own rows under Chat, narration and the engine under Audio", () => {
     // Calls and Flow narrate the same way, so it is set once, in Voice.
     expect(SETTINGS_INDEX.find((e) => e.label === "Narrate agent progress")!.tab).toBe("voice");
-    for (const a of ["set-chat-status", "set-chat-brain", "set-chat-history", "set-chat-shared"]) expect(SETTINGS_INDEX.find((e) => e.anchor === a)!.tab).toBe("chat");
+    for (const a of ["set-chat-status", "set-chat-history", "set-chat-shared"]) expect(SETTINGS_INDEX.find((e) => e.anchor === a)!.tab).toBe("chat");
+    expect(SETTINGS_INDEX.some((e) => e.anchor === "set-chat-brain")).toBe(false);
     // How a call listens is How you talk, under General, no longer Chat's own.
     expect(SETTINGS_INDEX.some((e) => e.anchor === "set-chat-ptt")).toBe(false);
     expect(SETTINGS_INDEX.find((e) => e.label === "Speech-to-text")!.tab).toBe("voice");

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { toolSummary, type ErrorClass, type FlowCloseReason, type FlowContextWire, type FlowEventWire } from "@companion/shared";
 import { LiveClient, type PermissionOption, type ToolBridgeOp } from "@/lib/live/liveClient";
 import { VoiceEngine, type EnginePhase } from "@/lib/live/voiceEngine";
+import { pauseVideoForSpeech, resumeVideoAfterSpeech } from "@/lib/live/watchMedia";
 import { agreeToDownload, downloadAsk, loadModels, modelsCached, modelsMatchConfig, onDownloadAsk, voiceDownloadPlan, type DownloadAsk } from "@/lib/live/models";
 import { loadPipelineConfig, setSurfaceVoice } from "@/lib/live/pipelineConfig";
 import { downloadPlan, planModels } from "@/lib/live/weights";
@@ -21,6 +22,7 @@ import { brainIdOf, languageOf } from "@/lib/telemetryIds";
 import { perf } from "@/lib/live/perf";
 import { speechFacts } from "@/lib/live/speechFacts";
 import { CameraCapture } from "@/lib/live/cameraCapture";
+import { openOwnMic } from "@/lib/live/devices";
 import { desktopPlatform } from "@/lib/platform";
 import { createDictate, HISTORY_CHANNEL, readRewrite, wordsBucket, type Focus, type Typing } from "@/lib/dictate/run";
 import type { SpokenCommand } from "@/lib/dictate/words";
@@ -330,7 +332,7 @@ export function useFlowOwner(): void {
     // pick takes hold the next time the microphone is opened, never mid-capture.
     const openMic = () => {
       const id = dictate.isOpen() ? settings.current?.dictate.micId : settings.current?.voice.micId;
-      return navigator.mediaDevices.getUserMedia({ audio: id ? { ...MIC, deviceId: { ideal: id } } : MIC });
+      return openOwnMic(id || undefined, MIC, { ideal: true });
     };
     const ensureEngine = async () => {
       if (engine.current) return;
@@ -338,6 +340,8 @@ export function useFlowOwner(): void {
       starting.current = (async () => {
         const eng = new VoiceEngine({
           onPhase: onEnginePhase,
+          beforeSpeak: () => pauseVideoForSpeech(),
+          afterSpeak: (immediate) => resumeVideoAfterSpeech(immediate),
           onPartial: (text) => dictate.partial(text),
           onUserText: (text, wordsAt, speaker, _judged, aside) => void onUserText(text, wordsAt, speaker, aside),
           onSideTalk: (text, speaker, judged) => { aside.current = { text, speaker, judged }; patch({ aside: text }); },

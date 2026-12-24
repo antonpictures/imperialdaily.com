@@ -1,6 +1,6 @@
 import { replyLanguageLine, type LanguageCode } from "@companion/shared";
 import { layout, resolveHome } from "@companion/shared/home";
-import { assistantName, clockLine, computerFirstPerson, customInstructions, identityLine, ONLY_DONE_WHEN_DONE, OWNER_FIRST_VISION, rememberedNotes, sharedMemory } from "../prompt.js";
+import { assistantName, clockLine, computerFirstPerson, customInstructions, identityLine, ONLY_DONE_WHEN_DONE, OWNER_FIRST_VISION, rememberedNotes, sharedMemory, skillIndex } from "../prompt.js";
 import { toolGuidelines } from "../capabilities/dispatch.js";
 import { MCP_SERVER_NAME } from "../capabilities/mcp.js";
 import type { FlowContext, Tool } from "../capabilities/types.js";
@@ -55,7 +55,7 @@ const files = (tools: readonly Tool[]) => tools.some((t) => t.name === "list_dir
 export function buildFlowPrompt(p: { tools: readonly Tool[]; lang?: LanguageCode }): string {
   const custom = customInstructions();
   const persona = custom && `How they want you to behave and speak, in their own words. Follow it within reason:\n${custom}`;
-  return [BASE, computerFirstPerson(), OWNER_FIRST_VISION, identityLine(), clockLine().trim(), toolGuidelines(p.tools), files(p.tools), rememberedNotes().trim(), persona, replyLanguageLine(p.lang)].filter(Boolean).join("\n\n");
+  return [BASE, computerFirstPerson(), OWNER_FIRST_VISION, identityLine(), clockLine().trim(), toolGuidelines(p.tools), skillIndex(p.tools), files(p.tools), rememberedNotes().trim(), persona, replyLanguageLine(p.lang)].filter(Boolean).join("\n\n");
 }
 
 /**

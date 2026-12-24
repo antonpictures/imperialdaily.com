@@ -17,6 +17,8 @@ export interface CallLine {
    *  (the agent binary itself is the channel). */
   provider: string;
   model: string;
+  /** A coding-agent line's model override; absent: the agent's own default. */
+  agentModel?: string;
   /** Optional second channel when the first is out of credits. */
   fallbackProvider?: string;
   fallbackModel?: string;
@@ -24,9 +26,9 @@ export interface CallLine {
 
 export const DEFAULT_CALL_LINES: readonly CallLine[] = [
   { id: "alice", name: "Alice of SIFTA Free", operator: "alice", provider: "ollama", model: "" },
-  { id: "hermes", name: "Solar SIFTA Free", operator: "hermes", provider: "openrouter", model: "nvidia/nemotron-3.5-super-vl:free" },
-  { id: "nvidia", name: "Jensen's Girlfriend Free", operator: "maria", provider: "nvidia", model: "nvidia/nemotron-3.5-lightning-30b-a3b" },
-  { id: "radius", name: "Radius", operator: "radius", provider: "radius", model: "tycho-1.0" },
+  { id: "hermes", name: "Solar SIFTA Free", operator: "hermes", provider: "openrouter", model: "" },
+  { id: "nvidia", name: "Jensen's Girlfriend Free", operator: "maria", provider: "nvidia", model: "" },
+  { id: "radius", name: "Radius", operator: "radius", provider: "radius", model: "" },
   { id: "opencode", name: "Cleopatra OC Free", operator: "opencode", provider: "", model: "" },
   { id: "kiro", name: "Carlton Free", operator: "kiro", provider: "", model: "" },
   { id: "codex", name: "Codex Altman Free", operator: "codex", provider: "", model: "" },
@@ -55,6 +57,7 @@ export function parseCallLines(raw: string | undefined): CallLine[] {
       operator: str(o.operator) || id,
       provider: str(o.provider),
       model: str(o.model),
+      ...(str(o.agentModel) ? { agentModel: str(o.agentModel) } : {}),
       ...(str(o.fallbackProvider) && str(o.fallbackModel) ? { fallbackProvider: str(o.fallbackProvider), fallbackModel: str(o.fallbackModel) } : {}),
     });
   }

@@ -47,6 +47,7 @@ const DENY_UNDER_HOME = [
   ".config/microsoft-edge", ".config/vivaldi", ".config/opera",
   "library/safari", "library/cookies", "library/application support/google/chrome",
   "library/application support/chromium", "library/application support/firefox",
+  "library/application support/cursor", "library/application support/code",
   "library/application support/bravesoftware", "library/application support/microsoft edge",
   "library/application support/arc", "library/application support/vivaldi",
   "library/application support/com.operasoftware.opera",

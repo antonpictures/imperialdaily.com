@@ -32,6 +32,7 @@ const wire = (c: ReturnType<typeof characterCards>[number], withBody = false) =>
   // The website name: the owner's map may rename a character for visitors
   // (e.g. "OC Cleopatra Free"); the app always reads the card's own name.
   name: over?.label || c.name,
+  ...(c.aliases?.length ? { aliases: c.aliases } : {}),
   description: c.description,
   desk: c.desk,
   voice: c.voice,

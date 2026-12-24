@@ -110,6 +110,17 @@ describe("liveReasoning", () => {
     expect(liveReasoning({ ...live("ollama", "llama3.2"), reasoningOff: true })).toEqual({});
   });
 
+  it("uses Ollama's reported thinking capability when the model name says nothing", () => {
+    const unknownName = "my-custom-model:latest";
+    // Name heuristic would call this non-reasoning; the server says it thinks.
+    expect(liveReasoning(live("ollama", unknownName, "high"), { thinking: true })).toEqual({ reasoningEffort: "high" });
+    expect(liveReasoning({ ...live("ollama", unknownName), reasoningOff: true }, { thinking: true })).toEqual({ reasoningEffort: "none" });
+    expect(liveReasoning(live("ollama", unknownName), { thinking: true })).toEqual({});
+    // And a reasoning-looking name whose server reports no thinking channel gets nothing.
+    expect(liveReasoning(live("ollama", "qwen3.5:0.8b", "high"), { thinking: false })).toEqual({});
+    expect(liveReasoning({ ...live("ollama", "qwen3.5:0.8b"), reasoningOff: true }, { thinking: false })).toEqual({});
+  })
+
   it("keeps auto minimal for OpenAI and thinking-free for Anthropic", () => {
     expect(liveReasoning(live("openai", "gpt-5"))).toEqual({ reasoningEffort: "minimal" });
     expect(liveReasoning(live("anthropic", "claude-sonnet-4-6"))).toEqual({});

@@ -16,7 +16,8 @@ describe("effectiveCallLines", () => {
     expect(lines.map((l) => l.id)).not.toContain("provider-nvidia");
     expect(lines.map((l) => l.id)).not.toContain("provider-openai");
     const auto = lines.find((l) => l.id === "provider-inception")!;
-    expect(auto).toMatchObject({ name: "Inception", operator: "provider-inception", provider: "inception", model: "mercury-3" });
+    // No model frozen in code: the provider's live default resolves at call time.
+    expect(auto).toMatchObject({ name: "Inception", operator: "provider-inception", provider: "inception", model: "" });
   });
 
   it("uses the owner's provider name and never saves automatic lines into Cast", () => {

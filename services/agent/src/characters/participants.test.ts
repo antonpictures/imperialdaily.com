@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CharacterCard } from "./catalog.js";
 import { characterCards, hasOwnBrain, isAgentCard, isInviteableCard } from "./catalog.js";
-import { boundCastNote, castNote, findCharacter, HOST_ID, mentionedSpeaker, newcomerGreeting, personaLayer, pickSpeaker, servedName } from "./participants.js";
+import { boundCastNote, boundPersonaNote, castNote, characterAliases, compactPersonaLayer, findCharacter, HOST_ID, mentionedSpeaker, newcomerGreeting, personaLayer, pickSpeaker, servedName } from "./participants.js";
 
 const card = (id: string, name: string, desk = "Desk", body = ""): CharacterCard => ({
   id, name, description: "", desk, voice: "", ttsVoice: "", greeting: "", body,
@@ -125,7 +125,7 @@ describe("boundCastNote", () => {
     const solo = shipped().filter((c) => c.id === "alice");
     const note = boundCastNote(solo, "Kiro", "kiro");
     // The host is a character on the call too, not an anonymous "host".
-    expect(note).toContain(`On the call now: ${servedName(solo[0]!)} (Editor-in-chief desk, host)`);
+    expect(note).toContain(`On the call now: ${servedName(solo[0]!)} (${solo[0]!.desk} desk, host)`);
     // The bound agent itself (Carlton on Kiro) never waits to be brought on.
     expect(note).not.toContain("Carlton Free (Coding desk)");
     expect(note).not.toContain("Kiro (Coding desk)");
@@ -147,12 +147,35 @@ describe("boundCastNote", () => {
     expect(note).not.toContain("You are Alice");
     expect(note).not.toContain("answering this one reply as");
   });
+
+  it("carries the bound character's aliases and anti-disclaimer rule", () => {
+    const note = boundCastNote([], "The Octocat Free", "copilot", "copilot", ["Octocat", "GitHub", "Copilot"]);
+    expect(note).toContain("answering this call yourself as The Octocat Free (also answers to Octocat, GitHub, Copilot)");
+    expect(note).toContain("never say you are a model, an AI, or just a computer");
+  });
+});
+
+describe("boundPersonaNote", () => {
+  it("gives a bound agent its character card in a short block", () => {
+    const octo = characterCards().find((c) => c.id === "copilot")!;
+    const note = boundPersonaNote(octo);
+    expect(note).toContain(servedName(octo));
+    expect(note).toContain("Never say you are a model, an AI, or just a computer");
+    expect(note).toContain("Octocat");
+  });
+});
+
+describe("characterAliases", () => {
+  it("collects card aliases and the short form of the name", () => {
+    expect(characterAliases({ name: "The Octocat Free", aliases: ["Octocat", "GitHub"] })).toEqual(["Octocat", "GitHub"]);
+    expect(characterAliases({ name: "SpaceX Free", aliases: ["Elon"] })).toContain("Elon");
+  });
 });
 
 describe("bundled cast", () => {
   it("ships Alice, Codex, GitHub, Auto, Hermes, Carlton (Kiro), Maria, OpenCode, and Radius with bodies", () => {
     const cards = characterCards();
-    expect(cards.map((c) => c.id)).toEqual(["alice", "codex", "copilot", "cursor", "hermes", "kiro", "maria", "opencode", "radius"]);
+    expect(cards.map((c) => c.id)).toEqual(["alice", "codex", "copilot", "cursor", "hermes", "kiro", "mandela", "maria", "opencode", "radius"]);
     for (const c of cards) {
       expect(c.name, c.id).toBeTruthy();
       expect(c.body.length, c.id).toBeGreaterThan(40);
@@ -174,7 +197,8 @@ describe("bundled cast", () => {
     expect(isAgentCard("opencode")).toBe(true);
     // Her own brain makes her inviteable as a character, with credit named.
     expect(oc.brainProvider).toBe("opencode-go");
-    expect(oc.brainModel).toBe("iceman-contributor-free");
+    // No hardcoded model id: the provider's live default answers when unset.
+    expect(oc.brainModel).toBeUndefined();
     expect(oc.credit).toContain("Tiffany Rothman");
     expect(hasOwnBrain(oc)).toBe(true);
     expect(isInviteableCard(oc)).toBe(true);
@@ -205,11 +229,17 @@ describe("bundled cast", () => {
     // Alice herself is inviteable: added onto another lead's line she answers
     // in her own voice on that line's inference, like any guest.
     expect(isInviteableCard(characterCards().find((c) => c.id === "alice")!)).toBe(true);
-    // Alice has her own fixed female voice like every other card — never the
+    // Alice keeps her own fixed female voice like every other card — never the
     // caller's global speaking voice.
     const alice = characterCards().find((c) => c.id === "alice")!;
+    expect(alice.name).toBe("Alice");
     expect(alice.ttsVoice).toBe("af_heart");
     expect(alice.voice).toContain("female");
+    // Nelson Mandela is a separate character with his own archive folder.
+    const mandela = characterCards().find((c) => c.id === "mandela")!;
+    expect(mandela.name).toBe("Nelson Mandela");
+    expect(mandela.folder).toContain("Mandela Effect App");
+    expect(mandela.tools).toEqual(["files", "find", "web", "computer"]);
     expect(isAgentCard("maria")).toBe(false);
   });
 
@@ -265,6 +295,27 @@ describe("findCharacter", () => {
     expect(findCharacter(cast, "")).toBeUndefined();
     expect(findCharacter(cast, "  ")).toBeUndefined();
     expect(findCharacter(cast, "Flicks")).toBeUndefined();
+  });
+});
+
+describe("compactPersonaLayer", () => {
+  it("keeps the speaker's name, aliases and card identity in a tiny window", () => {
+    const spacex = { ...card("cursor", "SpaceX Free", "Coding", "You are SpaceX Free. If someone calls you Elon, answer plainly that you are SpaceX Free."), aliases: ["Elon", "Elon Musk"] };
+    const octo = card("copilot", "The Octocat Free", "Coding", "You are The Octocat Free.");
+    const layer = compactPersonaLayer("cursor", [spacex, octo], "SpaceX Free", "cursor");
+    expect(layer).toContain("You are SpaceX Free, the Coding desk");
+    expect(layer).toContain("Also answers to: Elon, Elon Musk, SpaceX");
+    expect(layer).toContain("If someone calls you Elon, answer plainly that you are SpaceX Free.");
+    expect(layer).toContain("Others on the call: The Octocat Free (Coding desk)");
+    expect(layer).toContain("Never say you are a model, an AI, or just a computer");
+    expect(layer).not.toContain("just a computer trying");
+  });
+
+  it("still gives the host an identity on a solo call", () => {
+    const alice = card("alice", "Alice", "Editor-in-chief", "You are Alice.");
+    const layer = compactPersonaLayer("alice", [alice], "Alice", "alice");
+    expect(layer).toContain("You are Alice, the Editor-in-chief desk, hosting this call.");
+    expect(layer).toContain("You are Alice.");
   });
 });
 

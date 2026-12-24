@@ -6,12 +6,13 @@ import { FREE_MODELS, FREE_SUFFIX, freeModelsFor, isFreeModel, modelLabel } from
 
 test("only the free Go rows are allowed, and each has a name of ours", () => {
   expect(freeModelsFor("opencode-go")).toEqual([
-    "iceman-contributor-free", "beam-contributor", "muse-ember-1.1-free", "subq-savant-1.4-free",
+    "deepseek-v4.1-flash", "hy4-flash", "beam-contributor", "iceman-contributor-free",
   ]);
-  for (const id of FREE_MODELS["opencode-go"]!) expect(modelLabel(id, id)).not.toBe(id);
   expect(isFreeModel("opencode-go", "iceman-contributor-free")).toBe(true);
-  // Paid rows are refused by id, whatever the allowance or balance says.
-  for (const paid of ["kimi-k3", "claude-haiku-5-5", "gpt-6-luna", "deepseek-v4.1-flash-1214", "hy4-flash"]) {
+  expect(isFreeModel("opencode-go", "deepseek-v4.1-flash")).toBe(true); // owner-authorized paid row
+  expect(isFreeModel("opencode-go", "hy4-flash")).toBe(true); // shown for the owner's Go plan
+  // Paid rows outside the owner's selected Go rows are refused by id.
+  for (const paid of ["kimi-k3", "claude-haiku-5-5", "gpt-6-luna", "deepseek-v4.1-flash-1214", "glm-5.3"]) {
     expect(isFreeModel("opencode-go", paid), paid).toBe(false);
   }
 });

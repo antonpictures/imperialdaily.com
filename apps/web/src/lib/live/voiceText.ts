@@ -194,6 +194,20 @@ const STOP_OPENERS: Record<LanguageCode, string[]> = {
   ru: ["подожди", "стой", "стоп"],
 };
 
+/** Short politeness/filler noises ("excuse me", "sorry") that should never
+ *  cancel a turn that is still thinking — especially a slow local model. */
+export function isSoftExcuse(text: string): boolean {
+  return /^(?:excuse me|sorry|pardon|oops|my bad|apologies|um+|uh+|hmm+|mm+|oh|ah)\b[\s.!?,]*$/i.test(text.trim());
+}
+
+/** How many real words are in a transcript. Punctuation-only tokens do not
+ *  count. The owner's 3-plus-word rule uses this: three spoken words over a
+ *  reply is an interruption; one or two can be a mistake or a backchannel. */
+export function spokenWordCount(text: string): number {
+  const sound = new RegExp(`^(?:${SOUND})$`, "iu");
+  return text.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w) && !sound.test(fold(w))).length;
+}
+
 /** What talk over a paused reply is, from its interim words alone.
  *  "interrupt" needs a strong cue — a stop opener, a question, or a bare
  *  "no" — so a half-heard laugh ("have a") stays "unknown" and the duration

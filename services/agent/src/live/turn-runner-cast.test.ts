@@ -38,6 +38,10 @@ vi.mock("../providers.js", async (importOriginal) => ({
   resolveLiveFor: (providerId: string, model: string) => providerId === "opencode-go" && model === "iceman-contributor-free"
     ? { provider: { id: "opencode-go", name: "OpenCode Go", protocol: "openai-chat", baseURL: "https://opencode.ai/inference/go/openai/v1" }, model, apiKey: "test-go-key" }
     : null,
+  resolveLiveWithDefault: async (providerId: string, model?: string) => providerId === "opencode-go"
+    ? { provider: { id: "opencode-go", name: "OpenCode Go", protocol: "openai-chat", baseURL: "https://opencode.ai/inference/go/openai/v1" }, model: model || "iceman-contributor-free", apiKey: "test-go-key" }
+    : null,
+  hostedBrainForTurn: async () => null,
   liveReady: (live: { model?: string; apiKey?: string | null; provider?: { keyless?: boolean } } | null) => !!live?.model && (!!live.apiKey || !!live.provider?.keyless),
   liveReasoning: () => ({}),
 }));
@@ -201,8 +205,11 @@ test("a non-Alice line's operator hosts solo, in her own name and persona", asyn
   // The new host leads alone: Alice (and guests) leave until re-added.
   expect(runner.participantIds()).toEqual(["copilot"]);
   const sys = await ask(runner, "Hey — what can you do here?");
-  expect(sys).toContain("You are The Octocat Free, the Coding desk of the Imperial Daily, hosting this call yourself.");
-  expect(sys).toContain("Never say you are Alice");
+  // A CLI-agent line is answered by its bound coding agent, never by the
+  // built-in runner's global model (which on desktop is local Ollama): with
+  // no agent bound, the turn fails closed naming the agent to bind.
+  expect(sys).toBe("");
+  expect(asked).toHaveLength(0);
   expect(speakers).toEqual(["copilot"]);
 });
 

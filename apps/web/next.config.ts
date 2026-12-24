@@ -30,7 +30,7 @@ const DEV_EVAL = process.env.NODE_ENV !== "production" ? " 'unsafe-eval'" : "";
 // Hosted (the public website) adds exactly one guest: Google Identity Services,
 // whose button is an accounts.google.com iframe + script. Local/desktop builds
 // never load it and keep frame-src shut.
-const HOSTED = process.env.NEXT_PUBLIC_PROFILE?.trim() === "hosted";
+const HOSTED = (process.env.ALICE_PROFILE ?? process.env.NEXT_PUBLIC_PROFILE ?? "").trim() === "hosted";
 const GOOGLE = "https://accounts.google.com";
 const CSP = [
   "default-src 'self'",

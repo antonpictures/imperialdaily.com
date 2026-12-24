@@ -56,7 +56,19 @@ export function ProviderKeyField({ kind }: { kind: string }) {
       "Couldn’t remove the key. It’s still saved.");
   };
 
-  if (info?.keyless) return <OllamaAddressField name={info.name} />;
+  if (info?.keyless && kind === "ollama") return <OllamaAddressField name={info.name} />;
+  if (info?.keyless) {
+    // A keyless local server with a fixed address: say where it
+    // is. It must not show the Ollama address field, which edits ollamaBaseUrl.
+    const address = info.baseURL.replace(/\/v1$/, "");
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <StatusDot tone="success">Local server</StatusDot>
+        <span className="font-mono text-label text-muted-foreground">{address}</span>
+        <span className="text-caption text-faint">No key needed — runs on this computer.</span>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2">

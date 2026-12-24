@@ -38,6 +38,9 @@ export function collapseRepeat(s: string): string {
     out = out.replace(/\b((?:\w+\s+){1,2}\w+)\s+\1\b/gi, "$1");
     // "around us all around us": two words, one short filler, then the same two.
     out = out.replace(/\b((?:\w+\s+)\w+)\s+\w{1,5}\s+\1\b/gi, "$1");
+    // A model that repeats a whole sentence back-to-back, sometimes without
+    // even a space after the full stop ("…homework.Asking if…").
+    out = out.replace(/([^.!?\n]{12,}[.!?])\s*\1/gi, "$1");
   }
   return out;
 }
@@ -73,6 +76,10 @@ const META_SENTENCE: readonly RegExp[] = [
   /\banswering (?:this|the) (?:one )?reply as\b/i,
   /\b(?:stay|staying) in character for this reply\b/i,
   /^(?:the|that) instruction[.!]?$/i,
+  // Identity disclaimers from a small model that forgot its character card.
+  /\b(?:i'?m|i am)\s+(?:just|only|merely)\s+(?:a\s+|an\s+)?(?:computer|program|ai|language model|chatbot|bot|assistant)\b(?!\s+(?:guy|nerd|geek|person|user|scientist|engineer|programmer|hobbyist|lover|kid|fan|manager))/i,
+  /\b(?:i'?m|i am)\s+(?:just\s+)?(?:a\s+|an\s+)?(?:chatbot|ai assistant)\b/i,
+  /\bas an (?:ai|language model|ai assistant)\b/i,
 ];
 /** A bare acknowledgment sentence: dropped only when a meta sentence follows,
  *  or when the sentence right after it opens with the same word ("Yeah. Yeah,
@@ -93,6 +100,12 @@ export const isMetaSentence = (sentence: string): boolean => {
   const s = sentence.trim();
   return META_SENTENCE.some((re) => re.test(s));
 };
+
+/** The subset of meta lines that is an identity disclaimer, droppable even
+ *  mid-reply (not only as a lead): a small model forgetting its character. */
+const IDENTITY_DISCLAIMER =
+  /\b(?:i'?m|i am)\s+(?:just|only|merely)\s+(?:a\s+|an\s+)?(?:computer|program|ai|language model|chatbot|bot|assistant)\b(?!\s+(?:guy|nerd|geek|person|user|scientist|engineer|programmer|hobbyist|lover|kid|fan|manager))|\b(?:i'?m|i am)\s+(?:just\s+)?(?:a\s+|an\s+)?(?:chatbot|ai assistant)\b|\bas an (?:ai|language model|ai assistant)\b/i;
+export const isIdentityDisclaimer = (sentence: string): boolean => IDENTITY_DISCLAIMER.test(sentence.trim());
 
 /** A reply that claims or announces a computer action (past, present or
  *  future tense) with no tool receipt behind it this turn. */
@@ -227,17 +240,48 @@ const THIRD_TO_SECOND: readonly (readonly [RegExp, string])[] = [
   [/\bhe\b/gi, "you"],
 ];
 
-export const toSecondPerson = (sentence: string): string => {
-  if (!ownerInThirdPerson(sentence)) return sentence;
+/** The verb right after the owner's name needs its second-person form:
+ *  "George is showing me" → "you are showing me". */
+const SECOND_PERSON_VERB: Record<string, string> = {
+  is: "are", was: "were", has: "have", does: "do",
+  "isn't": "aren't", "wasn't": "weren't", "hasn't": "haven't", "doesn't": "don't",
+  looks: "look", seems: "seem", sounds: "sound", wears: "wear", likes: "like", loves: "love",
+  wants: "want", knows: "know", shows: "show", shares: "share", says: "say", tells: "tell",
+  sees: "see", goes: "go", comes: "come", makes: "make", takes: "take", gives: "give",
+  gets: "get", keeps: "keep", sits: "sit", stands: "stand", smiles: "smile", feels: "feel",
+  thinks: "think", remembers: "remember", saved: "saved", can: "can", will: "will",
+  would: "would", should: "should", could: "could",
+};
+
+export const toSecondPerson = (sentence: string, ownerName?: string): string => {
+  let out = sentence;
+  // The owner's own name said back in the third person ("George is showing
+  // me…") is still him, the same law as he/him when a camera or the screen is
+  // live. Possessives become "your"; the verb after the name agrees with "you".
+  const name = ownerName?.trim();
+  if (name) {
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const named = out.replace(new RegExp(`\\b${esc}(?:['’]s)?\\b`, "gi"), (m) => (/['’]s$/i.test(m) ? "your" : "you"));
+    if (named !== out) {
+      out = named.replace(/\byou\s+([A-Za-z]+(?:['’][a-z]+)?)/gi, (m, w: string) => {
+        const to = SECOND_PERSON_VERB[w.toLowerCase().replace("’", "'")];
+        return to === undefined ? m : `you ${to}`;
+      });
+    }
+  }
+  if (!ownerInThirdPerson(out)) return out === sentence ? sentence : capitalizeSecondPerson(out);
   // A noun phrase is the subject only when a describing verb follows it right
   // away: "The man looks tired" -> "He looks tired" -> "You look tired".
   // "The person I was referring to is you" is a sentence about the word, so it
   // never reaches this rule.
   const lead = /^(\s*["“]?)(?:the person|the man|this guy|that guy)\b(?:'s)?(?=\s+(?:is|was|has|had|looks?|seems?|appears?|wears?|sounds?|smiles?|sits?|stands?)\b)/i;
-  let out = sentence.replace(lead, (_m, s: string) => s + "He");
+  out = out.replace(lead, (_m, s: string) => s + "He");
   out = THIRD_TO_SECOND.reduce((s, [re, to]) => s.replace(re, to), out);
-  return out.replace(/^(\s*["“]?)(\p{L})/u, (_m, s: string, c: string) => s + c.toUpperCase());
+  return capitalizeSecondPerson(out);
 };
+
+const capitalizeSecondPerson = (s: string): string =>
+  s.replace(/^(\s*["“]?)(\p{L})/u, (_m, lead: string, c: string) => lead + c.toUpperCase());
 
 /** Two sentences saying the same thing (word-set overlap), scene descriptions
  *  included. Short fragments never count: they are cheap to say again. */
@@ -627,10 +671,12 @@ export class ReplyGuard {
 
   // The owner's name at most once per reply, and not in back-to-back replies
   // (unless the turn is about his name or his own image). A name every
-  // sentence is a tic, not address.
+  // sentence is a tic, not address. With the camera or screen live every
+  // name is rewritten to "you" per sentence, so leave the names for that.
   private capOwnerName(t: string): string {
     const name = this.opts.ownerName?.trim();
     if (!name) return t;
+    if (this.seesOwner() && !NAME_OK_TURN.test(this.opts.userText)) return t;
     const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const dropAll = !!this.opts.ownerNameRecently && !NAME_OK_TURN.test(this.opts.userText);
     const re = new RegExp(`(?:,\\s*)?\\b${esc}\\b(?:\\s*,)?\\s*`, "gi");
@@ -793,6 +839,7 @@ export class ReplyGuard {
     // sentence twice, word for word. Real speech never repeats a whole
     // sentence exactly, so a copy of one spoken moments ago is dropped.
     const trimmed = sentence.trim();
+    if (isIdentityDisclaimer(trimmed)) return "";
     if (trimmed.length > 12 && this.recentSpoken.some((s) => sameSentence(s, sentence))) {
       return "";
     }
@@ -806,9 +853,11 @@ export class ReplyGuard {
   /** The last few sentences spoken this turn, to drop an exact repeated copy. */
   private recentSpoken: string[] = [];
 
-  /** The camera is his eye on the person talking to us: when it is live, the
-   *  man in the frame is "you". A turn asking who he is or how he looks is
-   *  about him rather than a description of a stranger, so it stays as said. */
+  /** The camera is his eye on the person talking to us, and the shared screen
+   *  may be this very app and its transcript: with either live, the owner
+   *  written as "he" or by his name is still "you". A turn asking who he is or
+   *  how he looks is about him rather than a description of a stranger, so it
+   *  stays as said. */
   // Persona read-back mid-sentence, which the lead-only strips in
   // decidePrefix cannot reach: a parenthetical describing the speaker's own
   // voice ("(Maria's voice is warm and quick)") is a stage direction, never
@@ -834,8 +883,13 @@ export class ReplyGuard {
     return lead + s.replace(/\s{2,}/g, " ").replace(/^\s+/, "").replace(/\s+([.!?,])/g, "$1");
   }
 
+  private seesOwner(): boolean {
+    const live = this.opts.liveSources;
+    return !!live?.includes("camera") || !!live?.includes("screen");
+  }
+
   private secondPerson(sentence: string): string {
-    if (!this.opts.liveSources?.includes("camera") || NAME_OK_TURN.test(this.opts.userText)) return sentence;
-    return toSecondPerson(sentence);
+    if (!this.seesOwner() || NAME_OK_TURN.test(this.opts.userText)) return sentence;
+    return toSecondPerson(sentence, this.opts.ownerName);
   }
 }

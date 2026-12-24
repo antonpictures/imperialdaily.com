@@ -7,10 +7,10 @@ import {
   getProviderApiKey, getSetting, getAllSettings,
 } from "@companion/db";
 import {
-  BUILTIN_PROVIDERS, envKeyFor, isReasoningModel, resolveApiMode, withSettings,
+  BUILTIN_PROVIDERS, envKeyFor, fetchModels, isReasoningModel, resolveApiMode, withSettings,
   type ChatRequest, type ProviderInfo, type Effort,
 } from "@companion/harness";
-import { lineById, type CallLine } from "@companion/shared";
+import { isFreeModel, lineById, type CallLine } from "@companion/shared";
 import { effectiveCallLines } from "./provider-lines.js";
 import { isHostedProfile } from "./capabilities/groups.js";
 
@@ -93,7 +93,7 @@ export interface ResolvedLive {
  * all, so a thinking model thinks. A model with no reasoning channel gets
  * nothing, because OpenAI and Ollama both reject a reasoning setting on one.
  */
-export function liveReasoning({ provider, model, effort, reasoningOff }: ResolvedLive): Pick<ChatRequest, "effort" | "reasoningEffort"> {
+export function liveReasoning({ provider, model, effort, reasoningOff }: ResolvedLive, opts?: { thinking?: boolean }): Pick<ChatRequest, "effort" | "reasoningEffort"> {
   // Ollama thinking models default ON in their Modelfile (Bonsai, Qwen3.5,
   // Qwen4, Gemma4, AliceG4U all ship thinking=true). Auto sends nothing and
   // the model's own thinking stands — the owner chooses, up top, when a
@@ -101,10 +101,13 @@ export function liveReasoning({ provider, model, effort, reasoningOff }: Resolve
   // arrives as reasoningOff). A chosen effort still needs a reasoning model
   // to land on; a model with no thinking channel gets nothing. Verified
   // against Ollama 0.40.22: reasoning effort "none" yields message-only
-  // output, reasoning_tokens 0.
+  // output, reasoning_tokens 0. Local Ollama's /api/show capability list is
+  // authoritative when the caller supplies it: a name like
+  // "nemotron-3.5-bolt-16k:latest" says nothing about whether it thinks.
   if (provider.id === "ollama" || provider.id === "ollama-cloud") {
-    if (reasoningOff) return isReasoningModel(model) ? { reasoningEffort: "none" } : {};
-    if (effort) return isReasoningModel(model) ? { reasoningEffort: effort } : {};
+    const canThink = opts?.thinking ?? isReasoningModel(model);
+    if (reasoningOff) return canThink ? { reasoningEffort: "none" } : {};
+    if (effort) return canThink ? { reasoningEffort: effort } : {};
     return {};
   }
   if (!isReasoningModel(model)) return {};
@@ -136,6 +139,44 @@ export function resolveLiveFor(providerId: string, model: string): ResolvedLive 
   const provider = providerInfo(providerId.trim());
   const m = model.trim();
   if (!provider || !m) return null;
+  return { provider, model: m, apiKey: getProviderKey(provider.id) };
+}
+
+/** Short-lived live model list per provider, used only to resolve a provider's
+ *  own default when no model was picked. A failure returns [] (never a frozen
+ *  guess); the caller reports the provider's real error if it needs one. */
+const liveModelCache = new Map<string, { at: number; ids: string[] }>();
+const LIVE_MODEL_TTL = 5 * 60_000;
+
+export async function liveModelIds(providerId: string): Promise<string[]> {
+  const provider = providerInfo(providerId.trim());
+  if (!provider) return [];
+  const cached = liveModelCache.get(provider.id);
+  if (cached && Date.now() - cached.at < LIVE_MODEL_TTL) return cached.ids;
+  try {
+    const models = await fetchModels(provider, getProviderKey(provider.id) ?? undefined);
+    const ids = models.map((m) => m.id).filter(Boolean);
+    if (ids.length) liveModelCache.set(provider.id, { at: Date.now(), ids });
+    return ids;
+  } catch {
+    return cached?.ids ?? [];
+  }
+}
+
+/** A provider+model brain, asking the provider's own live list for the default
+ *  when no model was named (a provider-only Cast line, a hosted brain with no
+ *  frozen id, a character's provider-only brain). */
+export async function resolveLiveWithDefault(providerId: string, model = ""): Promise<ResolvedLive | null> {
+  const provider = providerInfo(providerId.trim());
+  if (!provider) return null;
+  let m = model.trim();
+  if (!m) {
+    const ids = await liveModelIds(provider.id);
+    // On a free-only lane (OpenCode Go/Zen, OpenRouter) never pick a paid row
+    // by accident: take the first row the lane offers that costs nothing.
+    m = (ids.find((id) => isFreeModel(provider.id, id)) ?? ids[0]) ?? "";
+  }
+  if (!m) return null;
   return { provider, model: m, apiKey: getProviderKey(provider.id) };
 }
 
@@ -178,6 +219,16 @@ export function defaultLineId(): string {
   const lines = callLines();
   const saved = getSetting("callLine")?.trim();
   return lineById(lines, saved).id;
+}
+
+/** A Cast line that can only answer through its operator's coding agent: an
+ *  agent card with no brain of its own and no provider line (SpaceX Free →
+ *  Cursor, The Octocat Free → Copilot, Codex, Carlton). Null for provider
+ *  lines and for characters that answer through inference. */
+export function cliAgentOnlyLineFor(operator: string, cardHasOwnBrain: boolean): CallLine | undefined {
+  if (cardHasOwnBrain) return undefined;
+  const line = callLines().find((l) => l.operator === operator);
+  return line && !line.provider ? line : undefined;
 }
 
 export function hostedBrains(): Record<string, HostedBrain> {
@@ -242,4 +293,12 @@ export function characterSpeedFor(characterId: string): number | undefined {
 export function hostedBrainFor(characterId: string): ResolvedLive | null {
   const b = hostedBrains()[characterId];
   return b && b.provider && b.model ? resolveLiveFor(b.provider, b.model) : null;
+}
+
+/** The website brain for a character, resolving the provider's live default
+ *  when the owner saved no model id. */
+export async function hostedBrainForTurn(characterId: string): Promise<ResolvedLive | null> {
+  const b = hostedBrains()[characterId];
+  if (!b?.provider) return null;
+  return resolveLiveWithDefault(b.provider, b.model);
 }

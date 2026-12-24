@@ -187,6 +187,9 @@ function wirePermissions() {
     pendingScreenSource = typeof id === "string" && id ? id : null;
     return true;
   });
+  // Explicitly keep Electron off macOS's SCContentSharingPicker: on macOS 27 its
+  // per-display overlay can hide the Share button on an external TV, leaving only
+  // Cancel. Our renderer lists sources and rides the picked id into this handler.
   ses.setDisplayMediaRequestHandler((_request, callback) => {
     desktopCapturer.getSources({ types: ["screen", "window"] })
       .then((sources) => {
@@ -204,7 +207,7 @@ function wirePermissions() {
         callback(screenSrc ? { video: screenSrc } : {});
       })
       .catch(() => { pendingScreenSource = null; callback({}); });
-  });
+  }, { useSystemPicker: false });
 }
 
 // Screen Recording is a macOS TCC grant: when it is off, desktopCapturer returns

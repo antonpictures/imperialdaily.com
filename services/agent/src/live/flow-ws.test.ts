@@ -118,7 +118,7 @@ vi.mock("../agents/index.js", async (importOriginal) => ({
 const dataDir = mkdtempSync(join(tmpdir(), "ol-flow-ws-"));
 process.env.OPENLIVE_HOME = dataDir;
 afterAll(() => { delete process.env.OPENLIVE_HOME; rmSync(dataDir, { recursive: true, force: true }); });
-const { FlowLiveSession, CLOSED_ROLL_MS, quietModeId, agentEffortOption, brainMeta, formChoice } = await import("./flow-ws.js");
+const { FlowLiveSession, CLOSED_ROLL_MS, quietModeId, agentEffortOption, brainMeta, formChoice, markCancelled } = await import("./flow-ws.js");
 const { setSetting, updateMemory } = await import("@companion/db");
 const { readNotes } = await import("../memory/notes.js");
 const { cancelledText, sentAside } = await import("../turn.js");
@@ -171,6 +171,29 @@ beforeEach(() => {
   fake.agentTool = null;
   fake.never = false;
   fake.archived = 0;
+});
+
+describe("marking a stopped run's requests", () => {
+  it("marks the request that started the run and everything drained after it", () => {
+    const messages: Msg[] = [
+      { role: "user", text: "first" },
+      { role: "assistant", text: "answered" },
+      { role: "user", text: "second" },
+      { role: "user", text: "third" },
+    ];
+    expect(markCancelled(messages, 2)).toBe(2);
+    expect(messages[0]!.text).toBe("first");
+    expect(messages[2]!.text).toBe(cancelledText("second"));
+    expect(messages[3]!.text).toBe(cancelledText("third"));
+  });
+
+  it("never throws when the transcript shrank below the turn's start", () => {
+    expect(() => markCancelled([], 3)).not.toThrow();
+    expect(markCancelled([], 3)).toBe(0);
+    const older: Msg[] = [{ role: "user", text: "already answered" }];
+    expect(markCancelled(older, 5)).toBe(0);
+    expect(older[0]!.text).toBe("already answered");
+  });
 });
 
 describe("a session with Close after silence set to never", () => {

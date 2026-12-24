@@ -67,13 +67,20 @@ function truncateToSpoken(messages: Msg[], spoken: string, from: number): void {
 
 /** Every request of a stopped run, from the utterances that started it to the
  *  ones it drained, so neither brain carries one out on a later turn. Returns
- *  how many it marked. */
-function markCancelled(messages: Msg[], from: number): number {
-  let i = from, n = 0;
-  while (i > 0 && messages[i - 1]!.role === "user") i--;
+ *  how many it marked. Clamped and guarded: a turn that shrank the transcript
+ *  (compaction, a cut) can leave `from` past the end, and reading `role` off a
+ *  message that is no longer there used to throw inside the cancel path. */
+export function markCancelled(messages: Msg[], from: number): number {
+  // The transcript can shrink under a running turn (compaction, a cut), leaving
+  // the turn's start past the end. Nothing of this run is left then, and the
+  // turns above it were already answered: mark nothing rather than walk back
+  // into older history.
+  if (from > messages.length) return 0;
+  let i = Math.max(from, 0), n = 0;
+  while (i > 0 && messages[i - 1]?.role === "user") i--;
   for (; i < messages.length; i++) {
-    const m = messages[i]!;
-    if (m.role === "user") { m.text = cancelledText(m.text); n++; }
+    const m = messages[i];
+    if (m?.role === "user") { m.text = cancelledText(m.text); n++; }
   }
   return n;
 }

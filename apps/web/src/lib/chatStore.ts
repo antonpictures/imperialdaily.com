@@ -148,6 +148,15 @@ export const chatStore = {
       return { ...m, parts };
     });
   },
+  /** Drop an assistant bubble that finished with no spoken text or work parts
+   *  (e.g. a quiet watch-together check) instead of leaving an empty name row. */
+  dropEmpty(chatId: string, id: string) {
+    useChatState.getState()._set(chatId, (msgs) => {
+      const m = msgs.find((x) => x.id === id);
+      if (!m || m.role !== "assistant" || m.text.trim() || m.parts.length) return msgs;
+      return msgs.filter((x) => x.id !== id);
+    });
+  },
   // Fold a tool event into the assistant turn (ordered where it happened).
   liveEvent(chatId: string, id: string, e: SseEvent) {
     if (e.type === "file_link") {

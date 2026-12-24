@@ -22,6 +22,7 @@ import { onDemandActive, onDemandMode, onDemandTools } from "./on-demand.js";
 import type { DevicePort } from "./device.js";
 import { computer, type ComputerPort } from "../computer/helper.js";
 import type { Session, Tool } from "./types.js";
+import { allowedGroupsFor } from "../characters/vault.js";
 
 // Every tool Imperial Daily has, in one place. A mode does not own tools: a profile
 // orders what a session can reach, and both loops and the MCP server serve the
@@ -114,8 +115,12 @@ export class ToolRegistry {
     const seen = new Set<string>();
     const off = disabledGroups();
     const hosted = isHostedProfile();
+    // A folder-scoped character keeps only the tool groups its card allows
+    // (files + web); every other group — shell, screen, connectors — is out.
+    const scoped = allowedGroupsFor(s.speakerId);
     const offered = this.providers.flatMap((p) => p(s)).filter((t) => {
       if (seen.has(t.name) || !(t.available?.(s) ?? true)) return false;
+      if (scoped && (!t.group || !scoped.includes(t.group))) return false;
       if (t.group && off.has(t.group)) return false;
       // The hosted wall, second layer: only allowlisted groups reach the model,
       // grouped or not — an ungrouped tool (read_skill_file) has no group to

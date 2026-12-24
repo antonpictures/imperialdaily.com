@@ -174,7 +174,7 @@ test("in whole-computer mode a bound agent starts in the working folder by defau
   }
 }, 20_000);
 
-test("three identical failures fall back to a local model and the next turn lands", async () => {
+test("three identical failures never swap a coding agent to a local model", async () => {
   await useStub();
   reply = { status: 200, body: "" };
   const prev = process.env.ALICE_FULL_COMPUTER;
@@ -187,16 +187,13 @@ test("three identical failures fall back to a local model and the next turn land
     expect(errors().map((e) => e.code)).toEqual(["agent_no_folder", "agent_no_folder"]);
     await turn("Hello.");
     expect(errors().map((e) => e.code)).toEqual(["agent_no_folder", "agent_no_folder", "agent_no_folder"]);
-    // Third strike: notice + unbind to the built-in brain on the local model.
-    const waitFor = async (ok: () => boolean) => {
-      for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 50));
-      expect(ok()).toBe(true);
-    };
-    await waitFor(() => ws.sent.some((m) => m.t === "sse" && m.event?.type === "status" && String(m.event.text).includes("stub-local")));
-    await waitFor(() => ws.sent.some((m) => m.t === "bound_state" && m.agentId === null));
+    // A coding agent character stays on its own agent: no notice and no
+    // unbind to a local model after repeated failures — the error is the answer.
+    await new Promise((r) => setTimeout(r, 300));
+    expect(ws.sent.some((m) => m.t === "sse" && m.event?.type === "status" && String(m.event.text).includes("stub-local"))).toBe(false);
+    expect(ws.sent.some((m) => m.t === "bound_state" && m.agentId === null)).toBe(false);
     await turn("Hello.");
-    // No fourth agent_no_folder: the local stub brain answered instead.
-    expect(errors().map((e) => e.code)).toEqual(["agent_no_folder", "agent_no_folder", "agent_no_folder"]);
+    expect(errors().map((e) => e.code)).toEqual(["agent_no_folder", "agent_no_folder", "agent_no_folder", "agent_no_folder"]);
     ws.emit("close");
   } finally {
     if (prev === undefined) delete process.env.ALICE_FULL_COMPUTER; else process.env.ALICE_FULL_COMPUTER = prev;

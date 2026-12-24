@@ -2,7 +2,7 @@
 // security/correctness paths where a silent miss is exploitable or corrupting.
 import assert from "node:assert";
 import { test } from "vitest";
-import { isPrivateIp, htmlToText } from "./web.ts";
+import { isPrivateIp, htmlToText, obscuraBinary, WORKER_TOOLS } from "./web.ts";
 
 test("isPrivateIp: blocks loopback/private incl. IPv4-mapped IPv6", () => {
   // Private / loopback / metadata — must all be blocked.
@@ -25,4 +25,20 @@ test("htmlToText: astral codepoints survive, entities decode once", () => {
   assert.equal(htmlToText("<p>hi &#128512;</p>"), "hi 😀");     // emoji, not broken surrogates
   assert.equal(htmlToText("a &amp;lt; b"), "a &lt; b");          // &amp; decoded last (no double-decode)
   assert.equal(htmlToText("<b>x</b> &amp; <i>y</i>"), "x & y");
+});
+
+test("browse_page: offered in the worker, blocked for private hosts, never hosted", async () => {
+  const browse = WORKER_TOOLS.find((t) => t.name === "browse_page");
+  assert.ok(browse, "browse_page is registered on the worker");
+  const prev = process.env.OPENLIVE_PROFILE;
+  try {
+    delete process.env.OPENLIVE_PROFILE;
+    const res = await browse.execute({ url: "http://127.0.0.1:47834/" }, { emit: () => {}, signal: new AbortController().signal } as never);
+    assert.match(res.content[0]?.type === "text" ? res.content[0].text : "", /not allowed/i);
+    process.env.OPENLIVE_PROFILE = "hosted";
+    assert.equal(obscuraBinary(), null);
+    assert.equal(browse.available?.({} as never), false);
+  } finally {
+    if (prev === undefined) delete process.env.OPENLIVE_PROFILE; else process.env.OPENLIVE_PROFILE = prev;
+  }
 });

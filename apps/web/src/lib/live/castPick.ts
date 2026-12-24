@@ -61,6 +61,31 @@ export function modelChoiceWrites(line: { id: string; provider?: string } | unde
   return { liveModel: model, ...(line?.provider ? { liveProviderId: line.provider } : {}) };
 }
 
+/** The cast member a user utterance names (name, alias, or first real word),
+ *  for choosing their voice before the server's speaker_changed lands. Pure. */
+export function addressedCast<T extends { id: string; name: string; aliases?: string[] }>(text: string, cast: readonly T[]): T | undefined {
+  const STOP = new Set(["the", "a", "an", "of", "is", "and", "at", "in", "for", "to"]);
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  let best: { card: T; at: number; len: number } | undefined;
+  for (const card of cast) {
+    const names = [card.name];
+    for (const w of card.name.trim().split(/\s+/).filter(Boolean)) {
+      const clean = w.replace(/['’]s$/i, "").replace(/[^A-Za-z0-9'-]/g, "");
+      if (!clean || STOP.has(clean.toLowerCase())) continue;
+      if (clean.toLowerCase() !== card.name.trim().toLowerCase()) names.push(clean);
+      break;
+    }
+    for (const n of [card.id, ...(card.aliases ?? []), ...names]) {
+      if (!n) continue;
+      const m = new RegExp(`\\b${escape(n)}\\b`, "i").exec(text);
+      if (!m) continue;
+      const cand = { card, at: m.index, len: n.length };
+      if (!best || cand.at < best.at || (cand.at === best.at && cand.len > best.len)) best = cand;
+    }
+  }
+  return best?.card;
+}
+
 /** What a server `line_changed` means while a fresh socket is still applying
  *  the client's line. The FIRST echo can be the server's own default from
  *  session boot: a lobby pick would be overwritten by it, so re-send that

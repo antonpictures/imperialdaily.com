@@ -77,19 +77,18 @@ describe("resolveApiMode", () => {
     expect(resolveApiMode({}, []).ready).toBe(false)
   })
 
-  it("runs the chosen model, and a recommendation when none is chosen", () => {
+  it("runs the chosen model; with none chosen the model stays empty for the live default", () => {
     expect(resolveApiMode({ liveProviderId: "ollama", liveModel: "qwen3:8b" }, []).model).toBe("qwen3:8b")
-    expect(resolveApiMode({ liveProviderId: "anthropic" }, []).model).toBe("claude-haiku-5-5")
-    expect(resolveApiMode({ liveModel: "stray" }, [row("groq", true)]).model).not.toBe("stray")
+    expect(resolveApiMode({ liveProviderId: "anthropic" }, []).model).toBe("")
+    expect(resolveApiMode({ liveModel: "stray" }, [row("groq", true)]).model).toBe("")
   })
 
-  it("runs a model saved without its provider on the one configured provider that offers it", () => {
+  it("ignores a model saved without its provider and resolves the provider's live default", () => {
     const r = resolveApiMode({ liveModel: "MiniMax-M3" }, [row("openai", true, true), row("minimax", true)])
-    expect(r.provider.id).toBe("minimax")
-    expect(r.model).toBe("MiniMax-M3")
-    expect(resolveApiMode({ liveModel: "MiniMax-M3" }, [row("openai", true, true)]).provider.id).toBe("openai")
-    expect(resolveApiMode({ liveModel: "MiniMax-M3" }, [row("openai", true, true)]).model).not.toBe("MiniMax-M3")
+    expect(r.provider.id).toBe("openai") // the default row; no frozen catalog to infer from
+    expect(r.model).toBe("")
     expect(resolveApiMode({ liveProviderId: "openai", liveModel: "MiniMax-M3" }, [row("minimax", true)]).provider.id).toBe("openai")
+    expect(resolveApiMode({ liveProviderId: "openai", liveModel: "MiniMax-M3" }, [row("minimax", true)]).model).toBe("MiniMax-M3")
   })
 
   it("reads effort, with auto and junk as undefined", () => {
@@ -109,6 +108,7 @@ describe("resolveApiMode", () => {
   it("carries the configured Ollama address", () => {
     expect(resolveApiMode({ liveProviderId: "ollama", ollamaBaseUrl: "http://nas:11434" }, []).provider.baseURL).toBe("http://nas:11434/v1")
   })
+
 })
 
 describe("unreachable", () => {

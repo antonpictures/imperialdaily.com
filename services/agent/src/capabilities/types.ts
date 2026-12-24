@@ -92,6 +92,9 @@ export interface CallRoster {
   cast(): { id: string; name: string; desk: string; description: string }[];
   /** Who hosts this call: the active line's operator, Alice by default. */
   hostId(): string;
+  /** The coding agent bound to this call, if any: it answers as itself, not as
+   *  a guest, so tools that divert a guest's writes keep the owner's own store. */
+  boundId?: () => string | null;
   cast(): { id: string; name: string; desk: string; description: string }[];
   /** Who is on the call right now, host first. */
   participants(): string[];

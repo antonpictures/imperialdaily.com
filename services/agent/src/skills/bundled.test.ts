@@ -27,7 +27,7 @@ afterAll(() => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-const SHIPPED = ["computer-use", "connector-setup", "finance", "flow", "one-shot-video", "research", "skill-creator", "user-name", "video-edit", "voice-clone", "whatsapp"];
+const SHIPPED = ["computer-use", "connector-setup", "finance", "flow", "one-shot-video", "research", "skill-creator", "user-name", "video-edit", "voice-clone", "whatsapp", "youtube-upload", "youtube-watch"];
 const repoSkills = fileURLToPath(new URL("../../skills/", import.meta.url));
 const md = (name: string, description: string, body = "Mine.") => `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
 const call = async (method: string, path: string, body?: unknown) => {
@@ -71,6 +71,17 @@ describe("each built-in skill", () => {
       expect(raw).not.toMatch(/[\u2013\u2014]/);
     });
   }
+
+  it("youtube-upload works from the Desktop inbox, in Chrome, and checks for duplicates before uploading", () => {
+    const raw = readFileSync(join(repoSkills, "youtube-upload", "SKILL.md"), "utf8");
+    expect(raw).toContain("/Users/ioanganton/Desktop/upload from here");
+    expect(raw).toContain("Google Chrome");
+    expect(raw).toContain("Never use `open_url`");
+    expect(raw).toContain("Never trust a number from an earlier conversation");
+    expect(raw).toContain("uploaded.json");
+    // The duplicate check is a precondition, not a warning after the upload began.
+    expect(raw.indexOf("This check comes FIRST")).toBeLessThan(raw.indexOf("Click **Create**"));
+  });
 
   it("computer-use credits Orca, and the tool keeps the safety lines in every prompt", () => {
     expect(readFileSync(join(repoSkills, "computer-use", "SKILL.md"), "utf8")).toContain("Orca");

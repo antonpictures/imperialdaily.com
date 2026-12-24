@@ -149,6 +149,11 @@ pub fn is_meta_sentence(sentence: String) -> bool {
 }
 
 #[napi]
+pub fn is_identity_disclaimer(sentence: String) -> bool {
+    guard::is_identity_disclaimer(&sentence)
+}
+
+#[napi]
 pub fn claims_unbacked_action(said: String) -> bool {
     guard::claims_unbacked_action(&said)
 }
@@ -174,8 +179,8 @@ pub fn owner_in_third_person(sentence: String) -> bool {
 }
 
 #[napi]
-pub fn to_second_person(sentence: String) -> String {
-    guard::to_second_person(&sentence)
+pub fn to_second_person(sentence: String, owner_name: Option<String>) -> String {
+    guard::to_second_person(&sentence, owner_name.as_deref())
 }
 
 #[napi]

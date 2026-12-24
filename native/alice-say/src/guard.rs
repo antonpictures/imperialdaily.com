@@ -68,6 +68,7 @@ fn replace_groups(re: &fancy_regex::Regex, text: &str, group1_only: bool) -> Str
 pub fn collapse_repeat(s: &str) -> String {
     rx!(repeat1, r"(?i)\b((?:\w+\s+){1,2}\w+)\s+\1\b");
     rx!(repeat2, r"(?i)\b((?:\w+\s+)\w+)\s+\w{1,5}\s+\1\b");
+    rx!(repeat_sentence, r"(?i)([^.!?\n]{12,}[.!?])\s*\1");
     let mut prev = String::new();
     let mut out = s.to_string();
     for _ in 0..3 {
@@ -77,6 +78,7 @@ pub fn collapse_repeat(s: &str) -> String {
         prev = out.clone();
         out = replace_groups(repeat1(), &out, false);
         out = replace_groups(repeat2(), &out, false);
+        out = replace_groups(repeat_sentence(), &out, false);
     }
     out
 }
@@ -104,6 +106,10 @@ const META_SENTENCE_PATS: &[&str] = &[
     r"(?i)\banswering (?:this|the) (?:one )?reply as\b",
     r"(?i)\b(?:stay|staying) in character for this reply\b",
     r"(?i)^(?:the|that) instruction[.!]?$",
+    // Identity disclaimers from a small model that forgot its character card.
+    r"(?i)\b(?:i'?m|i am)\s+(?:just|only|merely)\s+(?:a\s+|an\s+)?(?:computer|program|ai|language model|chatbot|bot|assistant)\b(?!\s+(?:guy|nerd|geek|person|user|scientist|engineer|programmer|hobbyist|lover|kid|fan|manager))",
+    r"(?i)\b(?:i'?m|i am)\s+(?:just\s+)?(?:a\s+|an\s+)?(?:chatbot|ai assistant)\b",
+    r"(?i)\bas an (?:ai|language model|ai assistant)\b",
 ];
 
 fn meta_sentence_res() -> &'static Vec<fancy_regex::Regex> {
@@ -127,6 +133,11 @@ rx!(meta_maybe, r"(?i)\b(won'?t|will not|never|read it out|use that time|keep (?
 pub fn is_meta_sentence(sentence: &str) -> bool {
     let s = sentence.trim();
     meta_sentence_res().iter().any(|re| is_match(re, s))
+}
+
+rx!(identity_disclaimer_re, r"(?i)\b(?:i'?m|i am)\s+(?:just|only|merely)\s+(?:a\s+|an\s+)?(?:computer|program|ai|language model|chatbot|bot|assistant)\b(?!\s+(?:guy|nerd|geek|person|user|scientist|engineer|programmer|hobbyist|lover|kid|fan|manager))|\b(?:i'?m|i am)\s+(?:just\s+)?(?:a\s+|an\s+)?(?:chatbot|ai assistant)\b|\bas an (?:ai|language model|ai assistant)\b");
+pub fn is_identity_disclaimer(sentence: &str) -> bool {
+    is_match(identity_disclaimer_re(), sentence.trim())
 }
 
 rx!(action_claim, r"(?i)\b(?:i(?:'m| am|'ll| will|'ve| have)?|let me)\s+(?:now\s+)?(?:delet(?:e|ed|ing)|mov(?:e|ed|ing)|creat(?:e|ed|ing)|writ(?:e|ten|ing)|open(?:ed|ing)?|sav(?:e|ed|ing)|send(?:ing|t)?|schedul(?:e|ed|ing)|updat(?:e|ed|ing)|renam(?:e|ed|ing)|remov(?:e|ed|ing)|run(?:ning)?)\b");
@@ -268,18 +279,121 @@ fn replace_all_literal(re: &fancy_regex::Regex, text: &str, replacement: &str) -
     out
 }
 
-pub fn to_second_person(sentence: &str) -> String {
-    if !owner_in_third_person(sentence) {
+fn second_person_verb(w: &str) -> Option<&'static str> {
+    let lower = w.to_ascii_lowercase().replace('’', "'");
+    Some(match lower.as_str() {
+        "is" => "are",
+        "was" => "were",
+        "has" => "have",
+        "does" => "do",
+        "isn't" => "aren't",
+        "wasn't" => "weren't",
+        "hasn't" => "haven't",
+        "doesn't" => "don't",
+        "looks" => "look",
+        "seems" => "seem",
+        "sounds" => "sound",
+        "wears" => "wear",
+        "likes" => "like",
+        "loves" => "love",
+        "wants" => "want",
+        "knows" => "know",
+        "shows" => "show",
+        "shares" => "share",
+        "says" => "say",
+        "tells" => "tell",
+        "sees" => "see",
+        "goes" => "go",
+        "comes" => "come",
+        "makes" => "make",
+        "takes" => "take",
+        "gives" => "give",
+        "gets" => "get",
+        "keeps" => "keep",
+        "sits" => "sit",
+        "stands" => "stand",
+        "smiles" => "smile",
+        "feels" => "feel",
+        "thinks" => "think",
+        "remembers" => "remember",
+        "saved" => "saved",
+        "can" => "can",
+        "will" => "will",
+        "would" => "would",
+        "should" => "should",
+        "could" => "could",
+        _ => return None,
+    })
+}
+
+/// The owner's own name said back in the third person ("George is showing
+/// me…") is still him, the same law as he/him when a camera or the screen is
+/// live. Possessives become "your"; the verb after the name agrees with "you".
+fn owner_name_to_second_person(sentence: &str, owner_name: Option<&str>) -> String {
+    let Some(name) = owner_name.map(str::trim).filter(|n| !n.is_empty()) else {
+        return sentence.to_string();
+    };
+    let esc = escape_regex_literal(name);
+    let Ok(name_re) = fancy_regex::Regex::new(&format!(r"(?i)\b{}(?:['’]s)?\b", esc)) else {
+        return sentence.to_string();
+    };
+    let mut named = String::with_capacity(sentence.len());
+    let mut last = 0usize;
+    let mut changed = false;
+    for m in name_re.find_iter(sentence) {
+        let Ok(m) = m else { continue };
+        changed = true;
+        named.push_str(&sentence[last..m.start()]);
+        let lower = m.as_str().to_lowercase();
+        if lower.ends_with("'s") || lower.ends_with("’s") {
+            named.push_str("your");
+        } else {
+            named.push_str("you");
+        }
+        last = m.end();
+    }
+    named.push_str(&sentence[last..]);
+    if !changed {
         return sentence.to_string();
     }
-    let mut out = sentence.to_string();
-    if let Ok(Some(caps)) = lead_noun().captures(sentence) {
+    let Ok(verb_re) = fancy_regex::Regex::new(r"(?i)\byou\s+([A-Za-z]+(?:['’][a-z]+)?)") else {
+        return named;
+    };
+    let mut out = String::with_capacity(named.len());
+    let mut last2 = 0usize;
+    for caps in verb_re.captures_iter(&named) {
+        let Ok(caps) = caps else { continue };
         let whole = caps.get(0).unwrap();
-        let g1 = caps.get(1).unwrap().as_str().to_string();
-        out = format!("{}{}He{}", &sentence[..whole.start()], g1, &sentence[whole.end()..]);
+        out.push_str(&named[last2..whole.start()]);
+        let word = caps.get(1).unwrap().as_str();
+        match second_person_verb(word) {
+            Some(to) => {
+                out.push_str("you ");
+                out.push_str(to);
+            }
+            None => out.push_str(whole.as_str()),
+        }
+        last2 = whole.end();
     }
-    for (re, replacement) in third_to_second_res() {
-        out = replace_all_literal(re, &out, replacement);
+    out.push_str(&named[last2..]);
+    out
+}
+
+pub fn to_second_person(sentence: &str, owner_name: Option<&str>) -> String {
+    let mut out = owner_name_to_second_person(sentence, owner_name);
+    if owner_in_third_person(&out) {
+        if let Ok(Some(caps)) = lead_noun().captures(&out) {
+            let whole = caps.get(0).unwrap();
+            let g1 = caps.get(1).unwrap().as_str().to_string();
+            let switched = format!("{}{}He{}", &out[..whole.start()], g1, &out[whole.end()..]);
+            out = switched;
+        }
+        for (re, replacement) in third_to_second_res() {
+            out = replace_all_literal(re, &out, replacement);
+        }
+    }
+    if out == sentence {
+        return sentence.to_string();
     }
     capitalize_first_letter(&out)
 }
@@ -1081,11 +1195,24 @@ impl ReplyGuard {
         Some(t)
     }
 
+    fn sees_owner(&self) -> bool {
+        self.opts
+            .live_sources
+            .as_ref()
+            .map_or(false, |v| v.iter().any(|s| s == "camera" || s == "screen"))
+    }
+
     fn cap_owner_name(&self, t: &str) -> String {
         let name = match self.opts.owner_name.as_deref().map(str::trim) {
             Some(n) if !n.is_empty() => n.to_string(),
             _ => return t.to_string(),
         };
+        // With the camera or screen live every name is rewritten to "you"
+        // per sentence, so leave the names for that instead of dropping a
+        // repeated one and leaving broken grammar behind.
+        if self.sees_owner() && !is_match(name_ok_turn(), &self.opts.user_text) {
+            return t.to_string();
+        }
         let drop_all = self.opts.owner_name_recently && !is_match(name_ok_turn(), &self.opts.user_text);
         let pat = format!(r"(?i)(?:,\s*)?\b{}\b(?:\s*,)?\s*", escape_regex_literal(&name));
         let re = match fancy_regex::Regex::new(&pat) {
@@ -1328,6 +1455,9 @@ impl ReplyGuard {
         // A model that prints its draft and then its answer says the same
         // sentence twice, word for word. Real speech never repeats a whole
         // sentence exactly, so a copy of one spoken moments ago is dropped.
+        if is_identity_disclaimer(&sentence) {
+            return String::new();
+        }
         if sentence.trim().chars().count() > 12
             && self.recent_spoken.iter().any(|s| same_sentence(s, &sentence))
         {
@@ -1402,15 +1532,10 @@ impl ReplyGuard {
     }
 
     fn second_person(&self, sentence: &str) -> String {
-        let has_camera = self
-            .opts
-            .live_sources
-            .as_ref()
-            .map_or(false, |v| v.iter().any(|s| s == "camera"));
-        if !has_camera || is_match(name_ok_turn(), &self.opts.user_text) {
+        if !self.sees_owner() || is_match(name_ok_turn(), &self.opts.user_text) {
             return sentence.to_string();
         }
-        to_second_person(sentence)
+        to_second_person(sentence, self.opts.owner_name.as_deref())
     }
 }
 

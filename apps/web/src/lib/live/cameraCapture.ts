@@ -81,13 +81,13 @@ export class CameraCapture {
    *  from the OS/browser chrome (the "Stop sharing" bar). A 4K TV is capped to
    *  1920×1080: the model samples at most 1600px anyway, so the full panel only
    *  makes huge frames and a sluggish tile. */
-  async startScreen(onEnded?: () => void) {
+  async startScreen(onEnded?: () => void, displaySurface?: "monitor" | "window" | "browser") {
     // Screens carry small text: a full desktop shrunk to 1100px turns a terminal
     // line into a few pixels, which neither OCR nor the model can read. 1600
     // keeps it legible without making every turn picture enormous.
     this.sampleSize = 1600;
     this.screenMode = true;
-    const capped: MediaTrackConstraints = { frameRate: { ideal: 3 }, width: { max: 1920 }, height: { max: 1080 } };
+    const capped: MediaTrackConstraints = { frameRate: { ideal: 3 }, width: { max: 1920 }, height: { max: 1080 }, ...(displaySurface && { displaySurface }) };
     try {
       this.stream = await navigator.mediaDevices.getDisplayMedia({ video: capped, audio: false });
     } catch (e) {

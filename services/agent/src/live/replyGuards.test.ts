@@ -39,6 +39,19 @@ test("a stage direction is never read aloud", () => {
   expect(turn([], "wow", "(A little gasp, impressed) Wow, look at that whole screen!")).toBe("Wow, look at that whole screen!");
 });
 
+test("an identity disclaimer is never spoken", () => {
+  expect(turn([], "who are you?", "I'm not you, you know. I'm just a computer trying to be helpful.")).toBe("I'm not you, you know.");
+  expect(turn([], "who are you?", "I'm just an AI here to help. I'm SpaceX Free.")).toBe("I'm SpaceX Free.");
+  expect(isMetaSentence("I'm just a computer trying to be helpful.")).toBe(true);
+  expect(isMetaSentence("I'm just a computer guy who likes rockets.")).toBe(false);
+});
+
+test("a back-to-back repeated sentence, even without a space, is said once", () => {
+  const s = "Asking if your name is Elon mid-quiz is wild.Asking if your name is Elon mid-quiz is wild.";
+  expect(collapseRepeat(s)).toBe("Asking if your name is Elon mid-quiz is wild.");
+  expect(turn([], "hey", s)).toBe("Asking if your name is Elon mid-quiz is wild.");
+});
+
 test("the language-model disclaimer becomes one human line", () => {
   const said = turn([], "do you have feelings?", "I'm a language model, so I don't experience feelings in the human sense. I don't feel happy or sad.");
   expect(said.startsWith("I don't have feelings like you do.")).toBe(true);
@@ -301,6 +314,25 @@ test("the man on the live camera is 'you', never 'he' — every sentence, not ju
   expect(self.push("He looks calm tonight.") + self.endStep()).toBe("He looks calm tonight.");
   // A sentence about the word "person" is not a sentence about him.
   expect(toSecondPerson("The person I was referring to is you.")).toBe("The person I was referring to is you.");
+});
+
+test("the owner's name or the transcript on the shared screen is 'you', never a third person", async () => {
+  const { ReplyGuard, toSecondPerson } = await import("./replyGuards.ts");
+  // The owner's own name said back in the third person is still him.
+  expect(toSecondPerson("George is showing me his desktop.", "George")).toBe("You are showing me your desktop.");
+  expect(toSecondPerson("Those files are what George has saved.", "George")).toBe("Those files are what you have saved.");
+  expect(toSecondPerson("George's files are ready.", "George")).toBe("Your files are ready.");
+  // The shared screen can be this app's own transcript, with no camera live.
+  const g = new ReplyGuard({ openers: [], userText: "what's on my screen?", liveSources: ["screen"], ownerName: "George" });
+  const said = g.push("George is showing me his desktop. Those files are what George has saved. ") + g.endStep();
+  expect(said).not.toMatch(/\bGeorge\b/);
+  expect(said).toContain("You are showing me your desktop.");
+  expect(said).toContain("what you have saved");
+  // A person in a post or photo on the screen is someone else and stays as said.
+  expect(toSecondPerson("He is in that post.")).toBe("He is in that post.");
+  // With neither camera nor screen live, his name is not rewritten.
+  const plain = new ReplyGuard({ openers: [], userText: "hello", ownerName: "George" });
+  expect(plain.push("George is showing me his desktop.") + plain.endStep()).toBe("George is showing me his desktop.");
 });
 
 test("the owner's stated name is read from their own words", async () => {

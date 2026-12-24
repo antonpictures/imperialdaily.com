@@ -52,7 +52,7 @@ describe("tool groups", () => {
     const ids = groupTools(catalog, new Set()).map((g) => g.id);
     expect(ids).toEqual(Object.keys(GROUPS));
     const web = groupTools(catalog, new Set()).find((g) => g.id === "web")!;
-    expect(web.tools.map((t) => t.name)).toEqual(["delegate", "web_search", "fetch_url"]);
+    expect(web.tools.map((t) => t.name)).toEqual(["delegate", "web_search", "fetch_url", "browse_page"]);
   });
 
   it("marks the helper's own tools unavailable, with why, where it cannot run, and keeps what ol-input also does", () => {

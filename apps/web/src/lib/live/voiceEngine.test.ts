@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@ricky0123/vad-web", () => ({ MicVAD: class {} }));
 // A streaming engine: the sentence's audio in two chunks, a tick apart.
-const tts = vi.hoisted(() => ({ chunks: [] as Float32Array[], calls: 0, texts: [] as string[], opts: [] as unknown[], heard: "", at: [] as number[], gate: Promise.resolve(), complete: false }));
+const tts = vi.hoisted(() => ({ chunks: [] as Float32Array[], calls: 0, texts: [] as string[], opts: [] as unknown[], streamOpts: [] as unknown[], heard: "", at: [] as number[], gate: Promise.resolve(), complete: false }));
 // Speech-to-text hears `tts.heard` at `tts.at`, and the turn model calls it unfinished.
 vi.mock("./models", () => ({
   resetNativeFallbacks() {},
   async ttsStream(text: string, _o: unknown, onChunk: (a: Float32Array, rate: number) => void, signal?: AbortSignal) {
     tts.calls++;
     tts.texts.push(text);
+    tts.streamOpts.push(_o);
     for (const c of tts.chunks) { if (signal?.aborted) return; onChunk(c, 24000); await new Promise((r) => setTimeout(r, 5)); }
   },
   stt: async () => { await tts.gate; return { text: tts.heard, at: tts.at }; },
@@ -371,8 +372,8 @@ function overReply(phase = "speaking", h: Record<string, unknown> = {}) {
   return { eng: eng as any, seen };
 }
 
-it("a cough or a backchannel over the reply pauses it, then goes on from there", async () => {
-  for (const heard of ["", "(coughs)", "Mm-hmm.", "yeah, okay", "uh huh right"]) {
+it("a cough or a one-or-two-word backchannel over the reply pauses it, then goes on from there", async () => {
+  for (const heard of ["", "(coughs)", "Mm-hmm.", "yeah, okay", "uh huh"]) {
     tts.heard = heard;
     const { eng, seen } = overReply();
     const epoch = eng.epoch;
@@ -412,6 +413,31 @@ it("over a paused reply a garbage partial decides nothing, and the final does", 
   await eng.onSpeechEnd(second);
   expect(seen.cuts).toBe(0);
   expect(partials).toEqual([]);
+});
+
+it("three words over the reply cut it at once, even a phrase that reads as a backchannel", async () => {
+  for (const heard of ["uh huh right", "yeah yeah yeah", "no no no"]) {
+    tts.heard = heard;
+    const { eng, seen } = overReply();
+    eng.onSpeechStart();
+    expect(seen.held).toBe(true); // paused on the first sound
+    eng.heardPartial(heard); // third word lands: game over
+    expect(seen.cuts).toBe(1);
+    await eng.onSpeechEnd(second);
+    expect(seen.sent).toEqual([heard]);
+  }
+});
+
+it("one or two ordinary backchannel words over the reply never cut it", async () => {
+  for (const heard of ["yeah", "mm-hmm"]) {
+    tts.heard = heard;
+    const { eng, seen } = overReply();
+    eng.onSpeechStart();
+    eng.heardPartial(heard);
+    expect(seen.cuts).toBe(0);
+    await eng.onSpeechEnd(second);
+    expect(seen.cuts).toBe(0);
+  }
 });
 
 it("over a paused reply a strong partial cuts at once, uncaptioned", async () => {
@@ -1486,4 +1512,103 @@ describe("resolveSpeakerVoice", () => {
       savePipelineConfig(DEFAULT_PIPELINE_CONFIG);
     }
   });
+});
+
+// Watching a video together: while Chrome/Safari is playing, what the mic
+// hears is the video's soundtrack. It must never cut her reply or open a turn.
+it("video audio while a video plays opens no turn and cuts no reply", async () => {
+  tts.heard = "and then the interviewer asked about the dorm room";
+  tts.complete = true;
+  let playing = true;
+  const sent: string[] = [], ambient: string[] = [], cuts: number[] = [];
+  const player = { ...playNow, playing: () => playing };
+  const eng = new VoiceEngine({
+    onPhase() {}, onPartial() {}, onHold() {},
+    onBargeIn: () => cuts.push(1),
+    onUserText: (t: string) => sent.push(t),
+    ambient: () => playing,
+    onAmbientText: (t: string) => ambient.push(t),
+  } as never, player as never);
+  Object.assign(eng, { phase: "speaking", micRms: 1 });
+  (eng as any).onSpeechStart();
+  await (eng as any).onSpeechEnd(second);
+  expect(sent).toEqual([]);
+  expect(cuts).toEqual([]);
+  expect(ambient).toEqual(["and then the interviewer asked about the dorm room"]);
+
+  // The video stopped: the very same words are the person talking again.
+  playing = false;
+  Object.assign(eng, { phase: "idle", micRms: 1 });
+  (eng as any).onSpeechStart();
+  await (eng as any).onSpeechEnd(second);
+  expect(sent).toEqual(["and then the interviewer asked about the dorm room"]);
+  expect(ambient).toHaveLength(1);
+});
+
+it("the enrolled user's voice over a playing video is a turn, not the video's soundtrack", async () => {
+  tts.heard = "hey this is George I'm 49 why can't we live forever just like you Jeff";
+  tts.complete = true;
+  vp.verdicts = [you];
+  const sent: string[] = [], ambient: string[] = [];
+  const player = { ...playNow, playing: () => false };
+  const eng = new VoiceEngine({
+    onPhase() {}, onPartial() {}, onHold() {}, onBargeIn() {},
+    onUserText: (t: string) => sent.push(t),
+    ambient: (_t: string, isUser?: boolean) => !isUser,
+    onAmbientText: (t: string) => ambient.push(t),
+  } as never, player as never);
+  eng.print = { mic: "Built-in", gate: false };
+  eng.turnCfg = () => ({ threshold: 0.5, holdMs: 4000, redemptionMs: 550, engine: "silence" });
+  Object.assign(eng, { phase: "idle", micRms: 1 });
+  (eng as any).onSpeechStart();
+  await (eng as any).onSpeechEnd(second);
+  expect(sent).toEqual([tts.heard]);
+  expect(ambient).toEqual([]);
+});
+
+it("a reply that speaks nothing releases the video pause instead of leaving it frozen", async () => {
+  let released = 0;
+  const eng = new VoiceEngine({ onPhase() {}, afterSpeak: () => { released++; } } as never, { ...playNow, playing: () => false } as never);
+  Object.assign(eng, { mediaHeld: true, mediaSpoke: false, phase: "speaking", acceptingReply: true });
+  eng.endAgentTurn();
+  await eng.ttsChain;
+  expect(released).toBe(1);
+  expect((eng as any).mediaHeld).toBe(false);
+});
+
+it("a reply with no fresh speaker_changed keeps the last speaker's voice, never the global male clone", async () => {
+  try {
+    savePipelineConfig({ ...DEFAULT_PIPELINE_CONFIG, tts: { ...DEFAULT_PIPELINE_CONFIG.tts, family: "clone", variant: "clone", voice: "some-male-profile" } });
+    const eng = new VoiceEngine({ onPhase() {} } as never, playNow as never) as any;
+    eng.setReplyVoice({ voice: "af_heart", engine: "kokoro" });
+    eng.pendingVoice = null; // a new user turn clears an unconsumed override
+    tts.chunks = [tone([[0, 300]], 300)];
+    tts.streamOpts.length = 0;
+    eng.acceptingReply = true;
+    eng.feedAgentDelta("Saved Dante to my notes.");
+    eng.endAgentTurn();
+    await eng.ttsChain;
+    expect(tts.streamOpts[0]).toMatchObject({ voice: "af_heart", engine: "kokoro" });
+    eng.stop();
+  } finally {
+    savePipelineConfig(DEFAULT_PIPELINE_CONFIG);
+  }
+});
+
+// The global pipeline here is a male clone: any fallback to it under Alice's
+// name is audible as "a man's voice" in her thinking sound and status lines.
+it("a null selection never wipes the speaker's voice; out-of-band lines keep it", async () => {
+  try {
+    savePipelineConfig({ ...DEFAULT_PIPELINE_CONFIG, tts: { ...DEFAULT_PIPELINE_CONFIG.tts, family: "clone", variant: "clone", voice: "some-male-profile" } });
+    const eng = new VoiceEngine({ onPhase() {} } as never, playNow as never) as any;
+    eng.setReplyVoice({ voice: "af_heart", engine: "kokoro" });
+    eng.setReplyVoice(null); // a card that has not loaded yet
+    expect(eng.speakerVoice).toEqual({ voice: "af_heart", engine: "kokoro" });
+    tts.streamOpts.length = 0;
+    eng.say("going on in the background.");
+    await eng.ttsChain;
+    expect(tts.streamOpts[0]).toMatchObject({ voice: "af_heart", engine: "kokoro" });
+  } finally {
+    savePipelineConfig(DEFAULT_PIPELINE_CONFIG);
+  }
 });

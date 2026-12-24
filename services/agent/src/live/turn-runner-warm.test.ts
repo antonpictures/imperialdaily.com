@@ -59,12 +59,12 @@ test("a remote call line warms its own brain, not the default", async () => {
   expect(warmed).toEqual([{ provider: "nvidia", model: "nvidia/nemotron-3.5-lightning-30b-a3b" }]);
 });
 
-test("an agent line with no brain of its own falls back to the configured default", async () => {
+test("a CLI-agent line warms nothing: its bound coding agent answers instead of the un-picked default", async () => {
   warmed.length = 0;
   const r = runner();
   r.setLine("kiro");
   await r.warm(new AbortController().signal);
-  expect(warmed).toEqual([{ provider: "ollama", model: "Qwen4-35B-A3B-64k:latest" }]);
+  expect(warmed).toEqual([]);
 });
 
 test("a bound coding agent warms itself: the warm-up stands down", async () => {

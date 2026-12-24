@@ -187,7 +187,7 @@ export const liveServerMsgSchema = z.discriminatedUnion("t", [
   // using and whether the coding agent is running. Sent after every applyBind so
   // the client can reconcile its optimistic chips — a folder shown in the top bar
   // that the session never received is exactly the bug this closes.
-  z.object({ t: z.literal("bound_state"), agentId: z.enum(AGENT_IDS).nullable(), cwd: z.string(), agentActive: z.boolean() }),
+  z.object({ t: z.literal("bound_state"), agentId: z.enum(AGENT_IDS).nullable(), cwd: z.string(), agentActive: z.boolean(), switched: z.boolean().optional() }),
   // One event of a Flow turn. Wrapped rather than inlined so the client routes
   // Flow to its owner window and chat to the chat store, unchanged.
   z.object({ t: z.literal("flow"), event: flowEventSchema, turn: turnIdSchema.optional() }),
@@ -208,6 +208,8 @@ export type AgentIdWire = z.infer<typeof AGENT_ID>;
 export interface CharacterWire {
   id: string;
   name: string;
+  /** Other names this character answers to ("Elon", "Octocat", "Sam"). */
+  aliases?: string[];
   description: string;
   desk: string;
   voice: string;
@@ -280,12 +282,33 @@ export const liveClientMsgSchema = z.discriminatedUnion("t", [
     // The server drops short transcripts landing right after it that match
     // recent speech — speaker echo ("yeah" heard back as "bye").
     ownAudioEndedAt: z.number().optional(),
+    // The owner is holding the shared video paused to discuss: the brain must
+    // stay on their discussion and never resume the video on its own.
+    watchHeld: z.boolean().optional(),
+    // The owner just asked to play/resume the shared video and the page already
+    // sent the media command: the brain should not claim it cannot press play.
+    watchPlayed: z.boolean().optional(),
   }),
   // Barge-in: the user started talking over the agent — abort the in-flight LLM
   // stream. Audio is stopped locally; this only stops the server generating.
   // `spoken` is what the on-device TTS actually voiced before the cut, so the
   // server persists only that (not the text it generated ahead of the voice).
   z.object({ t: z.literal("cancel"), spoken: z.string().optional() }),
+  // A periodic watch-together decision: `text` is the recent transcript of the
+  // video playing in Chrome/Safari (ambient audio, not a user question), with
+  // how long since the last spoken comment and why the client is asking now.
+  // Server-initiated turn: nothing is persisted as something the user said.
+  z.object({
+    t: z.literal("watch_context"),
+    text: z.string().max(8000),
+    frames: z.array(z.object({ data: z.string(), mime: z.string(), source: z.enum(["camera", "screen", "attachment"]), phash: z.string().max(64).optional(), motion: z.boolean().optional() })).optional(),
+    lang: languageSchema.optional(),
+    sinceMs: z.number().nonnegative().optional(),
+    reason: z.enum(["subject", "quiet"]).optional(),
+    // What this person has reacted well (or badly) to before, so the remark
+    // leans toward what lands. Optional: an old client simply sends none.
+    hints: z.object({ liked: z.array(z.string().max(48)).max(12), disliked: z.array(z.string().max(48)).max(12) }).optional(),
+  }),
   // Interim words while the owner is still speaking: warms recall/roster
   // caches on the server. Never a turn, never persisted.
   z.object({ t: z.literal("user_preview"), text: z.string().max(2000) }),

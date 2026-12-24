@@ -43,7 +43,7 @@ export interface LiveHandlers {
   onReloadHistory?: () => void;
   /** Authoritative bind echo: what agent + folder the server session is ACTUALLY
    *  using, and whether the coding agent is running. */
-  onBoundState?: (agentId: AgentId | null, cwd: string, agentActive: boolean, healed?: boolean) => void;
+  onBoundState?: (agentId: AgentId | null, cwd: string, agentActive: boolean, healed?: boolean, switched?: boolean) => void;
   /** A multi-character call routed this turn to another character, with its
    *  concrete TTS voice id when the card names one the reply can speak — and
    *  `engine` when it needs its own (a clone profile). */
@@ -168,7 +168,7 @@ export class LiveClient {
         case "elicitation_resolved": return this.h.onElicitationResolved?.(m.reqId);
         case "flow": return this.current(m.turn) ? this.h.onFlow?.(m.event) : undefined;
         case "agent_meta": return this.h.onAgentMeta?.(m);
-        case "bound_state": return this.h.onBoundState?.(m.agentId, m.cwd, m.agentActive, m.healed === true);
+        case "bound_state": return this.h.onBoundState?.(m.agentId, m.cwd, m.agentActive, m.healed === true, m.switched === true);
         case "speaker_changed": return this.h.onSpeaker?.(m.id, m.voice, m.engine);
         case "line_changed": return this.h.onLineChanged?.({ lineId: m.lineId, name: m.name, operator: m.operator });
         case "participants_changed": return Array.isArray(m.ids) ? this.h.onParticipants?.(m.ids.filter((id: unknown) => typeof id === "string")) : undefined;
@@ -192,8 +192,15 @@ export class LiveClient {
     this.queue.push(s);
     if (this.queue.length > LiveClient.MAX_QUEUE) this.queue.shift();
   }
-  userText(text: string, frames?: { data: string; mime: string; source: "camera" | "screen" | "attachment"; phash?: string }[], wordsAt?: number[], speaker?: string, aside?: boolean, typed?: boolean, ownAudioEndedAt?: number, pasted?: boolean) {
-    this.sendUserTurn({ t: "user_text", text, ...(frames && frames.length ? { frames } : {}), ...langField(), turn: ++this.turn, wordsAt, speaker, ...(aside ? { aside } : {}), ...(typed ? { typed } : {}), ...(ownAudioEndedAt ? { ownAudioEndedAt } : {}), ...(pasted ? { pasted } : {}) });
+  userText(text: string, frames?: { data: string; mime: string; source: "camera" | "screen" | "attachment"; phash?: string }[], wordsAt?: number[], speaker?: string, aside?: boolean, typed?: boolean, ownAudioEndedAt?: number, pasted?: boolean, watchHeld?: boolean, watchPlayed?: boolean) {
+    this.sendUserTurn({ t: "user_text", text, ...(frames && frames.length ? { frames } : {}), ...langField(), turn: ++this.turn, wordsAt, speaker, ...(aside ? { aside } : {}), ...(typed ? { typed } : {}), ...(ownAudioEndedAt ? { ownAudioEndedAt } : {}), ...(pasted ? { pasted } : {}), ...(watchHeld ? { watchHeld } : {}), ...(watchPlayed ? { watchPlayed } : {}) });
+  }
+  /** Ask the server for one watch-together commentary decision. `text` is the
+   *  recent transcript of the playing video; the reply comes back as a
+   *  server-initiated (turnless) spoken reply, never as a user turn. */
+  watchContext(text: string, frames?: { data: string; mime: string; source: "camera" | "screen" | "attachment"; phash?: string }[], sinceMs?: number, reason?: "subject" | "quiet", hints?: { liked: string[]; disliked: string[] }) {
+    const hasHints = !!hints && (hints.liked.length > 0 || hints.disliked.length > 0);
+    this.sendUserTurn({ t: "watch_context", text, ...(frames && frames.length ? { frames } : {}), ...langField(), sinceMs, reason, ...(hasHints ? { hints } : {}) });
   }
   cancel(spoken?: string) { this.sendJson({ t: "cancel", ...(spoken !== undefined ? { spoken } : {}) }); }
   /** Interim words while the owner still speaks: warms server recall caches. */

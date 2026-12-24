@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { WebSocket } from "ws";
 import type { SseEvent, MessageBlock, LiveServerMsg } from "@companion/shared";
-import { LIVE_TAG, liveClientMsgSchema, agentLabel, classifyError, cleanDisplayName, lineById, resolveAgentModel, startReasonOf, toolSummary, withReplyLanguage, type AgentMetaWire, type LanguageCode } from "@companion/shared";
+import { LIVE_TAG, liveClientMsgSchema, agentLabel, classifyError, cleanDisplayName, isAgentId, lineById, resolveAgentModel, startReasonOf, toolSummary, withReplyLanguage, type AgentMetaWire, type LanguageCode } from "@companion/shared";
 import { createChat, addMessage, updateMessageContent, listMessages, renameChat, getSetting, setSetting, setChatContext, deleteChatsBefore, chatOwner, turnsLeft, spendTurn, LOCAL_OWNER, noteChatModel } from "@companion/db";
 import { historyKeep, KEEP_MS } from "@companion/flow-store/shared";
 import type { Message } from "@companion/harness";
@@ -18,14 +18,16 @@ import { MCP_SERVER_NAME, serveMcp } from "../capabilities/mcp.js";
 import { slashSkill } from "../skills/tools.js";
 import { finalizeToolBlocks, foldBlock, newFoldCtx, type FoldCtx } from "../block-emit.js";
 import { LiveTurnRunner } from "./turn-runner.js";
-import { addressedGuest, boundCastNote, HOST_ID, mentionedSpeaker, newcomerGreeting, servedCard } from "../characters/participants.js";
-import { characterById, characterCards, charactersEnabled, isInviteableCard, type CharacterCard } from "../characters/catalog.js";
+import { addressedAgent, addressedGuest, boundCastNote, boundPersonaNote, HOST_ID, mentionedSpeaker, newcomerGreeting, servedCard } from "../characters/participants.js";
+import { characterById, characterCards, charactersEnabled, hasOwnBrain, isAgentCard, isInviteableCard, type CharacterCard } from "../characters/catalog.js";
 import { assistantName } from "../prompt.js";
+import { folderFor, mirrorExchange, ensureVaultDirs } from "../characters/vault.js";
 import { looksPasted, rememberedName } from "../memory/notes.js";
 import { echoGate } from "./nativeSay.js";
 import { isContinuation } from "./reaction.js";
 import { callArgsKey, FILE_TOOLS, fileLinkOf } from "./file-links.js";
 import { isExistingDir, resolveWorkspaceRoot } from "./workspace.js";
+import { isHostedProfile } from "../capabilities/groups.js";
 import { discoverLocalModel } from "./localFallback.js";
 import { narrationEnabled, wrapEmitWithNarration, createCommentaryGate } from "./narrator.js";
 import { hostedBy } from "../agents/mcp-config.js";
@@ -33,12 +35,13 @@ import { isClosedPipe } from "../agents/acp-agent.js";
 import { createBoundAgent, setBoundAgent, boundAgent, agentCwd, PERMISSION_CANCELLED, type Agent, type AgentId, type ElicitationAnswer, type ElicitationAsk, type PermissionAskOption, type ReplayMessage } from "../agents/index.js";
 import { emitFact, type AgentFactProps } from "../telemetry/emit.js";
 import { askOutcome, brainOf, modelFact, permissionFact, toolTally, reportReply, reportTurnError, TurnTimer, type Brain as BrainIdent, type PermissionOutcome } from "../telemetry/facts.js";
-import { callLines, characterVoiceFor, defaultLineId, resolveLive, resolveLivePick } from "../providers.js";
+import { callLines, characterVoiceFor, cliAgentOnlyLineFor, defaultLineId, resolveLive, resolveLivePick } from "../providers.js";
 import { log } from "../log.js";
 import { cancelledText, sentAside } from "../turn.js";
 import { REASONING_OPEN } from "../memory/recall.js";
 import { hearReminders, liveSockets, type ReminderMsg } from "../reminders/fire.js";
 import { CAMERA_INVITE_MAX_MS, CAMERA_INVITE_MIN_MS, CAMERA_INVITE_PROMPT, CAMERA_INVITE_RETRY_MS, CAMERA_INVITE_WARM_TURNS, IDLE_MS, PROACTIVE_COOLDOWN_MS, PROACTIVE_PROMPT, frameKeyOf, proactiveEnabled, shouldInviteCamera, shouldSpeakProactively } from "./proactive.js";
+import { capWatchComment, sameWatchRemark, stripQuietMarker, watchTurnPrompt } from "./watchTogether.js";
 
 type Frame = { data: string; mime: string; phash?: string; motion?: boolean };
 type TurnFrame = Frame & { source: "camera" | "screen" | "attachment" };
@@ -147,6 +150,12 @@ export class LiveSession {
   private warmAc: AbortController | null = null; // aborts the cache-warm request on teardown
   private ac: AbortController | null = null;
   private turnActive = false;
+  // A watch-together decision stays invisible when it chooses [quiet]: defer its
+  // speaker announcement until we know it will actually say something.
+  private deferringSpeaker = false;
+  private deferredSpeaker: string | null = null;
+  // The last watch comment actually spoken: the next one repeating it is dropped.
+  private lastWatchRemark = "";
   // A guest brought onto the call mid-turn, waiting on one greeting line in
   // their own voice once the floor is free — the moment that makes it a
   // real three-way call. With a timestamp: a floor that never frees drops
@@ -160,7 +169,7 @@ export class LiveSession {
   // An utterance (with its frames) that arrived mid-turn (barge-in), drained when the
   // current turn settles. Frames are queued too so a barge-in with the camera on
   // doesn't lose what the user was showing.
-  private queued: { text: string; frames: TurnFrame[]; lang?: LanguageCode; turn?: number; wordsAt?: number[]; speaker?: string; aside?: boolean; typed?: boolean; pasted?: boolean; ownAudioEndedAt?: number } | null = null;
+  private queued: { text: string; frames: TurnFrame[]; lang?: LanguageCode; turn?: number; wordsAt?: number[]; speaker?: string; aside?: boolean; typed?: boolean; pasted?: boolean; ownAudioEndedAt?: number; watchHeld?: boolean; watchPlayed?: boolean } | null = null;
   /** What she last actually said (spoken text of the previous turn) —
    *  the echo gate compares short transcripts against it. */
   private lastSpoken = "";
@@ -189,6 +198,7 @@ export class LiveSession {
    *  /, working folder is the default start — for bound agents too. */
   private readonly wholeComputer = !["0", "false"].includes(process.env.ALICE_FULL_COMPUTER?.trim().toLowerCase() ?? "");
   private bindEpoch = 0;                      // guards applyBind against re-entrant/overlapping binds
+  private bindTarget: AgentId | null = null;  // the agent a bind in flight is aiming for (set_line must not restart it)
   /** Whether this bind has applied the agent card's own model (Codex on
    *  Luna). Reset per bind; applied once the agent is up and knows its list. */
   private agentModelApplied = false;
@@ -242,6 +252,9 @@ export class LiveSession {
     // ("Desktop/Pong") still resolve from home and absolute paths anywhere
     // work. Picking a folder moves the relative start point; the fence stays /.
     const wholeComputer = this.wholeComputer;
+    // A folder-scoped character (Nelson Mandela) reaches only its own folder;
+    // every other character keeps the call's workspace and computer fence.
+    const scopedFolder = () => folderFor(this.toolSession?.speakerId);
     this.toolSession = {
       owner: this.identity.id,
       clipboard: { read: () => this.bridge("clipboard_read"), write: (text) => this.bridge("clipboard_write", text) },
@@ -254,9 +267,10 @@ export class LiveSession {
         sources: () => globalShareSources(),
         frame: (source) => this.requestFrame(source),
       },
-      // Read live, so the file tools track a folder change mid-call.
-      workspace: () => this.boundCwd || (wholeComputer ? resolveWorkspaceRoot() : ""),
-      ...(wholeComputer ? { fence: () => "/" } : {}),
+      // Read live, so the file tools track a folder change mid-call (or a
+      // change of speaker to the folder-scoped character).
+      workspace: () => scopedFolder() ?? (this.boundCwd || (wholeComputer ? resolveWorkspaceRoot() : "")),
+      fence: () => scopedFolder() ?? (wholeComputer ? "/" : (this.boundCwd || "")),
       emit: (e) => this.toolEmit(e),
       elicit: (req) => this.askElicitation(req),
       // The brain answering this turn, for tools that run their own model work
@@ -271,6 +285,7 @@ export class LiveSession {
         // holds the floor itself and is never also invited.
         cast: () => characterCards().filter((c) => isInviteableCard(c) && c.id !== this.boundId).map((c) => ({ id: c.id, name: c.name, desk: c.desk, description: c.description })),
         hostId: () => this.runner.host(),
+        boundId: () => this.boundId,
         participants: () => this.runner.participantIds(),
         lineName: () => this.runner.lineName(),
         set: (ids) => {
@@ -370,6 +385,9 @@ export class LiveSession {
     // reversed it — agent + folder shown in the UI, nothing bound on the server.
     if (this.bindEpoch === 0) await this.applyBind(this.chatId ? boundAgent(this.chatId) : null);
     else await this.lastBind; // let the in-flight client bind finish deciding
+    // A saved CLI-agent default line needs its own agent on open, never the
+    // built-in runner's global model.
+    await this.ensureLineAgent(lineById(callLines(), defaultLineId()));
     if (this.agent) return;
     // Warm the prompt cache + connection in the background so the first spoken turn
     // answers fast. Tell the client when it's done (drives the "Warming up…" spinner);
@@ -419,7 +437,13 @@ export class LiveSession {
         // is refused, and the sentence is a turn like any other.
         this.cancelPendingPermissions();
         this.cancelPendingElicitations();
-        return void this.runTurn(msg.text, msg.frames ?? [], msg.lang, msg.turn, msg.wordsAt, msg.speaker, msg.aside, msg.typed, msg.pasted ?? false, false, msg.ownAudioEndedAt);
+        return void this.runTurn(msg.text, msg.frames ?? [], msg.lang, msg.turn, msg.wordsAt, msg.speaker, msg.aside, msg.typed, msg.pasted ?? false, false, msg.ownAudioEndedAt, false, msg.watchHeld, msg.watchPlayed);
+      case "watch_context":
+        this.disarmIdle();
+        if (msg.frames?.length) this.lastFrameKey = frameKeyOf(msg.frames);
+        this.cancelPendingPermissions();
+        this.cancelPendingElicitations();
+        return void this.runTurn(watchTurnPrompt(msg.text, msg.sinceMs ?? 0, msg.reason ?? "subject", msg.hints), msg.frames ?? [], msg.lang, undefined, undefined, undefined, false, false, false, true, undefined, true);
       case "user_preview":
         if (!this.turnActive) this.runner.prefetch(msg.text);
         return;
@@ -485,6 +509,10 @@ export class LiveSession {
         this.greetNewcomer = null;
         this.runner.setLine(line.id);
         if (!this.closed) this.send({ t: "line_changed", lineId: line.id, name: line.name, operator: line.operator });
+        // A CLI-agent line (SpaceX Free → Cursor, The Octocat Free → Copilot…)
+        // runs on its coding agent: make sure it is the bound brain, never a
+        // silent fall-through to the global default model (local Ollama).
+        void this.ensureLineAgent(line);
         return;
       }
       case "set_participants": {
@@ -512,7 +540,7 @@ export class LiveSession {
   }
 
   // ── turn ────────────────────────────────────────────────────────────────
-  private async runTurn(text: string, frames: TurnFrame[] = [], lang?: LanguageCode, turn?: number, wordsAt?: number[], speaker?: string, aside?: boolean, typed?: boolean, pasted = false, proactive = false, ownAudioEndedAt?: number) {
+  private async runTurn(text: string, frames: TurnFrame[] = [], lang?: LanguageCode, turn?: number, wordsAt?: number[], speaker?: string, aside?: boolean, typed?: boolean, pasted = false, proactive = false, ownAudioEndedAt?: number, watch = false, watchHeld = false, watchPlayed = false) {
     if (!text.trim() || this.closed) return;
     // Speaker echo: her own voice off the speakers, heard back by the mic as
     // a short transcript ("yeah" → "bye") right after playback ended. The
@@ -542,6 +570,8 @@ export class LiveSession {
         typed: !this.queued && typed,
         pasted: !this.queued && pasted,
         ownAudioEndedAt: ownAudioEndedAt ?? this.queued?.ownAudioEndedAt,
+        watchHeld: watchHeld || this.queued?.watchHeld,
+        watchPlayed: watchPlayed || this.queued?.watchPlayed,
       };
       return;
     }
@@ -558,6 +588,12 @@ export class LiveSession {
     await this.startup.catch(() => {});
 
     let said = aside ? sentAside(text) : text;
+    if (watchHeld) {
+      said += "\n\n[The shared video is paused and HELD at the owner's request. Stay with the owner's discussion for as long as they want; do not resume the video and never say you are playing or resuming it. Resume only when the owner explicitly tells you to play.]";
+    }
+    if (watchPlayed) {
+      said += "\n\n[The owner asked to play the video: the page already sent the play/resume command to the browser before this turn. Never say you have no hands or cannot press play. If the screen still shows the video paused, say it still looks paused instead of claiming it is playing.]";
+    }
     // A short continuation ("today.") is the tail of the line before it, not a
     // question of its own. The built-in runner folds it into that line from its
     // own history; a bound coding agent has a separate context, so the fold
@@ -583,7 +619,19 @@ export class LiveSession {
     // every error path (agent throw, runner-emitted error, start failure
     // surfaced mid-turn) is counted exactly once per turn.
     let turnErrorSig = "";
-    const rawEmit = this.blockEmit(blocks, ac.signal, foldCtx, turnStats);
+    const baseEmit = this.blockEmit(blocks, ac.signal, foldCtx, turnStats);
+    // A watch-together decision buffers its text until the turn is done, so an
+    // explicit "[quiet]" marker is never streamed to TTS as spoken words.
+    let watchBuf = "";
+    const rawEmit: Emit = watch
+      ? async (e) => {
+          if (e.type === "text_delta") { watchBuf += e.text; return; }
+          // Quiet watch decisions must leave no empty bubbles or tool chatter
+          // in the Activity panel; only real speech (or a real error) surfaces.
+          if (e.type === "reasoning_delta" || e.type === "tool_start" || e.type === "tool_done" || e.type === "acp_tool_call" || e.type === "acp_tool_update" || e.type === "status") return;
+          return baseEmit(e);
+        }
+      : baseEmit;
     const emit: Emit = (e) => {
       if (e.type === "error") turnErrorSig = `${e.code ?? ""}:${e.message ?? ""}`;
       return rawEmit(e);
@@ -652,6 +700,23 @@ export class LiveSession {
       if (this.screenOn && !frames.some((f) => f.source === "screen")) {
         said += "\n\n[The shared screen is on but not sending a picture right now. If seeing it matters, ask them to re-share it.]";
       }
+      // Calling a CLI-agent character by name switches the call to its own
+      // coding agent ("Elon" → SpaceX Free/Cursor, "Octocat" → Copilot)
+      // instead of answering as a built-in guest on whatever line is set
+      // (a CLI line has no provider, so that fell through to local Ollama).
+      if (charactersEnabled() && !proactive && !aside && !skill && !text.trimStart().startsWith("/") && !isHostedProfile()) {
+        const agentCards = characterCards().filter((c) => this.isCliAgentOnly(c.id)).map(servedCard);
+        const target = addressedAgent(text, agentCards);
+        if (target && isAgentId(target.id) && target.id !== this.boundId) {
+          const line = callLines().find((l) => l.operator === target.id);
+          if (line) {
+            this.runner.setLine(line.id);
+            if (!this.closed) this.send({ t: "line_changed", lineId: line.id, name: line.name, operator: line.operator });
+          }
+          if (!this.closed) this.send({ t: "sse", event: { type: "status", text: `Switching to ${servedCard(target).name} on ${agentLabel(target.id)}…` }, turn: this.replyTurn });
+          await this.applyBind(target.id, undefined, undefined, { switched: true });
+        }
+      }
       // Cast-addressed turn while a coding agent holds the call: the named
       // character (a guest, or Alice herself) answers in their own persona
       // through the built-in runner — the agent never answers FOR a guest.
@@ -661,22 +726,31 @@ export class LiveSession {
         routedName = this.castRouteFor(text);
         castRouted = routedName !== undefined;
       }
+      if (watch) { this.deferringSpeaker = true; this.deferredSpeaker = null; }
       if (this.agent && !castRouted) {
+        // A bound agent with a card answers as that character. Announce it
+        // here too (the runner does this for cast turns): otherwise the client
+        // keeps the previous speaker's voice for the thinking cue and reply.
+        if (charactersEnabled() && this.boundId) this.announceSpeaker(this.boundId);
         // The bound agent answers as itself, never as the host — but it gets
         // the call's cast facts with the turn, or "bring Maria on" becomes a
         // search for a real person in WhatsApp. Facts only, no persona.
+        const boundCard = this.boundId ? characterById(this.boundId) : undefined;
+        const servedBound = boundCard ? servedCard(boundCard) : undefined;
         const cast = charactersEnabled()
           ? boundCastNote(
               this.runner.participantIds().map((id) => characterById(id)).filter((c): c is CharacterCard => c !== undefined),
-              this.boundId ? characterById(this.boundId)?.name ?? agentLabel(this.boundId) : "the coding agent",
+              servedBound?.name ?? (this.boundId ? agentLabel(this.boundId) : "the coding agent"),
               this.boundId ?? undefined,
               this.runner.host(),
+              boundCard?.aliases,
             )
           : "";
+        const personaNote = charactersEnabled() && boundCard ? boundPersonaNote(boundCard) : "";
         const heard = this.pendingCastReply;
         this.pendingCastReply = null;
         const heardNote = heard ? `\n\n[Since your last turn, ${heard.name} answered a turn addressed to ${heard.name} in their own voice: "${heard.text}"]` : "";
-        await this.agent.runTurn({ text: withReplyLanguage((continues ? `${continues} ${said}` : said) + cast + heardNote, lang), frames, ...(!aside && !skill && text.trimStart().startsWith("/") && { command: text }) }, hideHosted(gate.emit, hosted), ac.signal);
+        await this.agent.runTurn({ text: withReplyLanguage((continues ? `${continues} ${said}` : said) + cast + personaNote + heardNote, lang), frames, ...(!aside && !skill && text.trimStart().startsWith("/") && { command: text }) }, hideHosted(gate.emit, hosted), ac.signal);
         await gate.flush();
       } else if (this.boundId && !castRouted) {
         // A coding agent is bound but not running (no folder yet, or its start
@@ -696,9 +770,21 @@ export class LiveSession {
         // the owner's statement. Refreshed every turn; tools read it live.
         this.toolSession.provenance =
           aside || (speaker && speaker !== "you") ? "overheard" : pasted || (typed && looksPasted(text)) ? "pasted" : typed ? "typed" : "spoken";
-        this.autoJoinAddressed(text);
-        await this.runner.runTurn(said, frames, gate.emit, ac.signal, lang, proactive, typed ?? false, pasted, speaker);
+        if (!watch) this.autoJoinAddressed(text);
+        await this.runner.runTurn(said, frames, gate.emit, ac.signal, lang, proactive, typed ?? false, pasted, speaker, watch);
         await gate.flush();
+      }
+      if (watch) {
+        const saidWatch = capWatchComment(stripQuietMarker(watchBuf));
+        watchBuf = "";
+        this.deferringSpeaker = false;
+        const who = this.deferredSpeaker;
+        this.deferredSpeaker = null;
+        if (saidWatch && !sameWatchRemark(saidWatch, this.lastWatchRemark)) {
+          this.lastWatchRemark = saidWatch;
+          if (who) this.announceSpeaker(who);
+          await baseEmit({ type: "text_delta", text: saidWatch });
+        }
       }
     } catch (e) {
       if (!ac.signal.aborted) {
@@ -707,6 +793,8 @@ export class LiveSession {
         try { await emit({ type: "error", message: `That didn't go through: ${String((e as Error)?.message ?? e)}`, code: classifyError(e) }); } catch { /* emit is best-effort */ }
       }
     } finally {
+      this.deferringSpeaker = false;
+      this.deferredSpeaker = null;
       // Same-error streak bookkeeping for the local fallback (3 strikes →
       // drop to a local model). A clean turn clears the streak.
       if (!proactive) {
@@ -783,8 +871,9 @@ export class LiveSession {
         // on the spoken lines, so the transcript keeps names after reload.
         // Characters off leaves older turns exactly as they were saved.
         if (charactersEnabled()) {
+          const boundCard = this.boundId ? characterById(this.boundId) : undefined;
           const stamp = !castRouted && this.agent && this.boundId
-            ? this.lineNameForOperator(this.boundId) ?? characterById(this.boundId)?.name ?? agentLabel(this.boundId)
+            ? this.lineNameForOperator(this.boundId) ?? (boundCard ? servedCard(boundCard).name : agentLabel(this.boundId))
             : this.turnSpeakerName;
           if (stamp) for (const b of blocks) if (b.type === "text" && !b.speakerName) b.speakerName = stamp;
         }
@@ -799,11 +888,27 @@ export class LiveSession {
           : (() => { try { return resolveLive().model; } catch { return ""; } })();
         if (answeredBy) noteChatModel(this.chatId, answeredBy);
         if (saved && !ac.signal.aborted) this.lastReply = { id: saved.id, blocks, byRunner };
+        // The folder-scoped character keeps every exchange in its one archive
+        // folder, whoever is talking to it (owner, Google visitor, or guest).
+        const vaultFolder = folderFor(this.toolSession.speakerId);
+        if (saved && vaultFolder) {
+          const assistantText = blocks.filter((b) => b.type === "text").map((b) => (b as { text?: string }).text ?? "").join("\n").trim();
+          mirrorExchange(vaultFolder, {
+            chatId: this.chatId,
+            speakerId: this.toolSession.speakerId ?? "",
+            speakerName: this.turnSpeakerName || assistantName(),
+            ownerId: this.identity.id,
+            ownerName: this.ownerDisplayName(),
+            userText: text,
+            assistantText,
+            at: new Date().toISOString(),
+          });
+        }
       }
       this.send({ t: "sse", event: { type: "done" }, turn: this.replyTurn });
       if (this.ac === ac) { this.ac = null; this.turnActive = false; }
       const q = this.queued; this.queued = null;
-      if (q && !this.closed) void this.runTurn(q.text, q.frames, q.lang, q.turn, q.wordsAt, q.speaker, q.aside, q.typed, q.pasted ?? false, false, q.ownAudioEndedAt); // drain a barge-in utterance (with its frames)
+      if (q && !this.closed) void this.runTurn(q.text, q.frames, q.lang, q.turn, q.wordsAt, q.speaker, q.aside, q.typed, q.pasted ?? false, false, q.ownAudioEndedAt, false, q.watchHeld, q.watchPlayed); // drain a barge-in utterance (with its frames)
       else this.armIdle();
       // A guest brought on mid-turn greets the room now that the floor is
       // free — in their own voice, through the normal turn path, so the
@@ -901,21 +1006,34 @@ export class LiveSession {
    *  folder. Rebuilds + reconnects the ACP agent when the agent OR folder changes;
    *  a no-op when neither did (an agent's cwd is fixed at spawn, so a folder switch
    *  means a restart). */
-  private async applyBind(id: AgentId | null, cwd?: string, resumeSessionId?: string) {
+  private async applyBind(id: AgentId | null, cwd?: string, resumeSessionId?: string, opts?: { switched?: boolean }) {
     // Re-entrancy guard: applyBind awaits several writes, and binds can overlap (a
     // fast agent/folder switch, or a resume racing a reconnect). Stamp an epoch and
     // bail the moment a newer bind supersedes this one — otherwise two runs each spawn
     // an agent and the older one leaks an orphaned ACP child-process tree.
     const epoch = ++this.bindEpoch;
+    this.bindTarget = id;
     const run = this.applyBindInner(id, cwd, resumeSessionId, epoch);
     this.lastBind = run.catch(() => {});
-    await run;
+    try { await run; } finally { if (epoch === this.bindEpoch) this.bindTarget = null; }
     // Authoritative echo — whatever this bind attempt ended up with (including the
     // superseding-bind and no-folder paths that return early above), tell the client
     // what the session is ACTUALLY using so its chips can't drift from reality.
+    // `switched` marks a bind the SERVER chose (calling "Elon" / "Octocat"): the
+    // client adopts it instead of discarding it as a stale echo of its own bind.
     if (epoch === this.bindEpoch && !this.closed) {
-      this.send({ t: "bound_state", agentId: this.boundId, cwd: this.boundCwd, agentActive: !!this.agent, ...(this.boundHealed ? { healed: true } : {}) });
+      this.send({ t: "bound_state", agentId: this.boundId, cwd: this.boundCwd, agentActive: !!this.agent, ...(this.boundHealed ? { healed: true } : {}), ...(opts?.switched ? { switched: true } : {}) });
     }
+  }
+
+  /** A CLI-agent Cast line is answered by that operator's coding agent. When
+   *  the line is chosen and the agent is not bound yet (or a server switch
+   *  needs it), bind it here rather than letting the built-in runner fall
+   *  through to the global default model (local Ollama). No-op on hosted. */
+  private async ensureLineAgent(line: { id: string; name: string; operator: string; provider: string }): Promise<void> {
+    if (isHostedProfile() || line.provider || !isAgentId(line.operator)) return;
+    if (this.boundId === line.operator || this.bindTarget === line.operator) return;
+    await this.applyBind(line.operator, undefined, undefined, { switched: true });
   }
 
   private async applyBindInner(id: AgentId | null, cwd: string | undefined, resumeSessionId: string | undefined, epoch: number) {
@@ -1051,6 +1169,14 @@ export class LiveSession {
     const key = `${sig.split(":")[0] ?? ""}:${(sig.split(":").slice(1).join(":") || "").trim().slice(0, 60)}`;
     if (key === this.failSig) this.failStreak++;
     else { this.failSig = key; this.failStreak = 1; }
+    // A bound coding agent (or a CLI-agent line) never silently drops to a
+    // local Ollama model: a sign-in error or a crash is shown, not swapped.
+    // Local fallback stays for built-in provider lines only.
+    const line = this.runner.currentLine();
+    if (this.boundId || this.isCliAgentOnly(line.operator)) {
+      log.warn("live", `no local fallback for agent ${this.boundId ?? line.operator} after ${this.failStreak}× ${key.slice(0, 80)}`);
+      return;
+    }
     // A sign-in failure is not a flaky turn: three strikes just makes the owner
     // repeat themselves. One is enough to say what is needed and answer locally.
     const authish = /auth|oauth|subscription|api.?key|sign.?in|login/i.test(key);
@@ -1099,12 +1225,20 @@ export class LiveSession {
    *  same card voice / assigned clone every speaker uses. The host is named
    *  by their Cast line, not their card. */
   private announceSpeaker(id: string): void {
+    if (this.deferringSpeaker) { this.deferredSpeaker = id; return; }
     // Every speaker's own voice rides their card — Alice hosting included
     // (af_heart): no speaker borrows the caller's TTS settings while their
     // card names a voice.
     const card = characterById(id);
-    this.turnSpeakerName = id === this.runner.host() ? this.runner.hostDisplayName() : (this.lineNameForOperator(id) ?? card?.name ?? assistantName());
+    const served = card ? servedCard(card) : undefined;
+    this.turnSpeakerName = id === this.runner.host() ? this.runner.hostDisplayName() : (this.lineNameForOperator(id) ?? served?.name ?? assistantName());
+    const prevSpeaker = this.toolSession.speakerId;
     this.toolSession.speakerId = id;
+    const scoped = folderFor(id);
+    if (scoped) ensureVaultDirs(scoped);
+    // The tool set follows the speaker: the folder-scoped character sees only
+    // its allowed groups; the regular cast gets the full call tools back.
+    if (prevSpeaker !== id) this.refreshTools();
     const assignedVoice = characterVoiceFor(id);
     const voice = assignedVoice || card?.ttsVoice;
     const engine = assignedVoice ? "clone" : card?.ttsEngine;
@@ -1325,7 +1459,9 @@ export class LiveSession {
    *  try per bind; an agent that does not offer the model keeps its own default. */
   private applyCardAgentModel(): void {
     if (this.agentModelApplied || !this.boundId) return;
-    const want = characterById(this.boundId)?.agentModel;
+    // The Cast line's own pick (if any) wins; otherwise the agent's default —
+    // no model is hardcoded for a coding agent.
+    const want = callLines().find((l) => l.operator === this.boundId && !l.provider)?.agentModel || characterById(this.boundId)?.agentModel;
     if (!want) { this.agentModelApplied = true; return; }
     const models = this.lastMeta?.models ?? [];
     if (!models.length) return; // the list is not in yet; onMeta calls again
@@ -1353,9 +1489,21 @@ export class LiveSession {
     return id === HOST_ID ? undefined : callLines().find((l) => l.operator === id)?.name;
   }
 
+  /** A character that only its own bound coding agent can answer for (no
+   *  brain of its own, no provider line): SpaceX Free, The Octocat Free, etc. */
+  private isCliAgentOnly(id: string): boolean {
+    if (!isAgentCard(id)) return false;
+    const card = characterById(id);
+    return !!card && !!cliAgentOnlyLineFor(id, hasOwnBrain(card));
+  }
+
   private castRouteFor(text: string): string | undefined {
     const onCall = this.runner.participantIds();
-    const guest = addressedGuest(characterCards().filter((c) => isInviteableCard(c) && c.id !== this.boundId).map(servedCard), onCall, text);
+    // CLI-agent characters (SpaceX Free, The Octocat Free, …) are never
+    // brought on as built-in guests on the desktop: they run on their own
+    // coding agent (the addressed-name switch above binds it).
+    const eligible = (id: string) => id !== this.boundId && !this.isCliAgentOnly(id);
+    const guest = addressedGuest(characterCards().filter((c) => isInviteableCard(c) && eligible(c.id)).map(servedCard), onCall, text);
     if (guest) {
       this.runner.setParticipants([...onCall, guest.id]);
       if (this.greetNewcomer?.id === guest.id) this.greetNewcomer = null;
@@ -1363,7 +1511,7 @@ export class LiveSession {
       this.runner.speakNextAs(guest.id);
       return this.lineNameForOperator(guest.id) ?? guest.name;
     }
-    const cards = onCall.map((id) => characterById(id)).filter((c): c is CharacterCard => c !== undefined);
+    const cards = onCall.filter(eligible).map((id) => characterById(id)).filter((c): c is CharacterCard => c !== undefined);
     const hostId = this.runner.host();
     const id = mentionedSpeaker(text, cards, hostId === HOST_ID ? assistantName() : (characterById(hostId)?.name ?? assistantName()), hostId);
     if (!id) return undefined;
@@ -1373,7 +1521,8 @@ export class LiveSession {
 
   private autoJoinAddressed(text: string): void {
     if (this.agent || !charactersEnabled()) return;
-    const guest = addressedGuest(characterCards().filter((c) => isInviteableCard(c) && c.id !== this.boundId).map(servedCard), this.runner.participantIds(), text, this.runner.host());
+    const eligible = (id: string) => id !== this.boundId && !this.isCliAgentOnly(id);
+    const guest = addressedGuest(characterCards().filter((c) => isInviteableCard(c) && eligible(c.id)).map(servedCard), this.runner.participantIds(), text, this.runner.host());
     if (!guest) return;
     this.runner.setParticipants([...this.runner.participantIds(), guest.id]);
     if (this.greetNewcomer?.id === guest.id) this.greetNewcomer = null;
